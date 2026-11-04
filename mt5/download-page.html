@@ -20,6 +20,22 @@
   <a href="./">← アナライザーへ戻る</a>
   <h1>Gold・BTC・ドル円を、MT5上で分析</h1>
   <p>Windows版MT5向けのカスタムインジケーターです。装着した銘柄の確定足から計算し、XMなどの業者が配信するFX・貴金属・暗号資産・指数などのCFDに使えます。コンパイル済みのex5を同梱しています。</p>
+  <section id="home" aria-label="BULL BEAR対応の家用版">
+    <h2>家用 home.7 <small>BULL / BEAR 対応</small></h2>
+    <p>このチャットで使用中の <strong>1.0.0-home.7</strong> です。朝ゾーン・前日VP・M1の初動BULL/BEARと昇格表示、実際に観測したサイン・EXITの記録を追加しています。通常版 preview.15を基にした別の配布版です。</p>
+    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip" download>家用 home.7をダウンロード（ZIP）</a>
+    <p><small>Windows用MT5 / コンパイル済みex5・ソース・日本語説明 / 468,415 bytes</small></p>
+    <h3>別のPCへの導入</h3>
+    <ol>
+      <li>ZIPを展開し、<code>MultiAnalyzerGoldHome.ex5</code> を取り出します。</li>
+      <li>MT5の「ファイル → データフォルダを開く」から、<code>MQL5 → Indicators → MultiAnalyzerGold → Home → 1.0.0-home.7</code> フォルダを作り、ex5をコピーします。</li>
+      <li>ナビゲータの「インディケータ」を右クリックして「更新」し、<code>MultiAnalyzerGoldHome</code> を使用するチャートへ装着します。既存版は外し、同じチャートに重ねて入れません。旧ファイルと入力設定は残せます。</li>
+      <li>履歴の同期を待ち、「初動サイン」「初動通知」をONにします。初期の端末内通知はA/Sのみ。「詳細 ON」で <code>1.0.0-home.7</code> を確認します。</li>
+    </ol>
+    <p>MT5内の画面・音通知はこのZIPで使えます。<strong>本人宛てメールと、通知後の最初のEXITメールには、別途そのPC側の中継設定が必要です。</strong>認証情報や保存済みデータは同梱していません。</p>
+    <p><small>判定元は表示足にかかわらず確定M1。ランクの予測精度は検証中です。ZIPの説明は <code>README_HOME_JA.txt</code>、初回EXITの条件は <code>FIRST_EXIT_SPEC.md</code> を参照してください。</small></p>
+    <details><summary>検証範囲・SHA256</summary><p>稼働中のhome.7と同じ配布ZIPです。MetaEditor 0エラー・0警告。ZIP内manifestの全ファイルハッシュを照合しています。</p><code class="digest">a71aa9f8ff74853b82e2e6c070347be32554787a7f20d513b0c34fc93acf327f</code></details>
+  </section>
   <section aria-label="最新版のダウンロード">
     <h2>{{version}} <small>検証版</small></h2>
     <p>{{scope}}</p>

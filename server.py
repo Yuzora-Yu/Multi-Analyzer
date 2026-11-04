@@ -108,6 +108,7 @@ class Handler(SimpleHTTPRequestHandler):
             '/snapshot-health.js', '/demo-panel.js', '/market-knowledge.js', '/market-brief.js', '/day-map.js',
             '/reversal-context.js', '/reversal-chart.js', '/price-response.js',
             '/mt5.html', '/downloads/mt5-latest.json',
+            '/downloads/mt5-home-latest.json', '/downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip',
         })
         if re.fullmatch(r'/downloads/MultiAnalyzerGold-\d+\.\d+\.\d+(?:-preview\.\d+)?\.zip', parsed.path):
             allowed.add(parsed.path)

@@ -1,0 +1,17 @@
+{
+  "version": "1.0.0-home.7",
+  "baseVersion": "1.1.0-preview.15",
+  "mqlVersion": "1.157",
+  "channel": "home",
+  "file": "MultiAnalyzerGoldHome-1.0.0-home.7.zip",
+  "bytes": 468415,
+  "sha256": "a71aa9f8ff74853b82e2e6c070347be32554787a7f20d513b0c34fc93acf327f",
+  "compiledSha256": "d4e57311572697eaa4d92f14c4990846e57f98f73b991330b225750b8686b000",
+  "compiler": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "localAlerts": "A/S by default; B/C preserved in AI export",
+  "emailBridgeIncluded": false,
+  "automaticTrading": false
+}

@@ -43,7 +43,26 @@ class PublicAssetsTests(unittest.TestCase):
             for name in ['mt5.html', 'downloads/mt5-latest.json', 'downloads/' + meta['file']]:
                 with self.subTest(download=name), urllib.request.urlopen(base + '/' + name) as response:
                     self.assertEqual(response.read(), (root / name).read_bytes())
-            for private in ['/downloads/other.zip', '/downloads/../.runtime/test.json', '/mt5/MultiAnalyzerGold.log']:
+            import hashlib
+            import io
+            import zipfile
+            home = json.loads((root / 'downloads/mt5-home-latest.json').read_text(encoding='utf-8'))
+            self.assertFalse(home['emailBridgeIncluded'])
+            self.assertIn('href="mt5.html#home"', page)
+            with urllib.request.urlopen(base + '/downloads/' + home['file']) as response:
+                archive = response.read()
+            self.assertEqual(hashlib.sha256(archive).hexdigest(), home['sha256'])
+            self.assertEqual(len(archive), home['bytes'])
+            with zipfile.ZipFile(io.BytesIO(archive)) as package:
+                manifest = json.loads(package.read('manifest.json'))
+                self.assertEqual(manifest['version'], home['version'])
+                self.assertEqual(set(package.namelist()), set(manifest['files']) | {'manifest.json'})
+                for name, digest in manifest['files'].items():
+                    self.assertEqual(hashlib.sha256(package.read(name)).hexdigest(), digest)
+                self.assertEqual(manifest['files']['MultiAnalyzerGoldHome.ex5'], home['compiledSha256'])
+            with urllib.request.urlopen(base + '/downloads/mt5-home-latest.json') as response:
+                self.assertEqual(json.load(response), home)
+            for private in ['/downloads/other.zip', '/downloads/MultiAnalyzerGoldHome-1.0.0-home.999.zip', '/downloads/../.runtime/test.json', '/mt5/MultiAnalyzerGold.log']:
                 with self.subTest(private=private), self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(base + private)
                 self.assertEqual(error.exception.code, 404)
