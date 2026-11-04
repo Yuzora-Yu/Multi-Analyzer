@@ -110,6 +110,7 @@ class Handler(SimpleHTTPRequestHandler):
             '/mt5.html', '/downloads/mt5-latest.json',
             '/downloads/mt5-home-latest.json', '/downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip',
             '/downloads/MultiAnalyzerGoldHome-1.0.0-home.8.zip',
+            '/downloads/MultiAnalyzerGoldHome-1.0.0-home.9.zip',
         })
         if re.fullmatch(r'/downloads/MultiAnalyzerGold-\d+\.\d+\.\d+(?:-preview\.\d+)?\.zip', parsed.path):
             allowed.add(parsed.path)
