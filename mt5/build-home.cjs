@@ -1,0 +1,35 @@
+'use strict';
+// Compile the public home sources with the existing MetaEditor. Never launch MT5.
+const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto');
+const {hash,page}=require('./release-tools.cjs');
+const root=path.resolve(__dirname,'..'),sourceDir=path.join(__dirname,'home');
+const version='1.0.0-home.8',mqlVersion='1.158',baseVersion='1.1.0-preview.15';
+const compiler=process.env.MT5_METAEDITOR||'C:\\Program Files\\XMTrading MT5\\MetaEditor64.exe';
+const file=`MultiAnalyzerGoldHome-${version}.zip`,target=path.join(root,'downloads',file);
+if(fs.existsSync(target))throw Error('RELEASE_ALREADY_EXISTS_USE_NEW_VERSION');
+if(!fs.existsSync(compiler))throw Error('EXISTING_METAEDITOR_REQUIRED');
+const stage=path.join(root,'.runtime','mt5-build',version,crypto.randomUUID());fs.mkdirSync(stage,{recursive:true});
+const names=fs.readdirSync(sourceDir).filter(n=>/\.(mq5|mqh|md|txt)$/.test(n)).sort(),files={};
+for(const name of names){const b=Buffer.from(fs.readFileSync(path.join(sourceDir,name),'utf8').replace(/\r\n/g,'\n'));fs.writeFileSync(path.join(stage,name),b,{flag:'wx'});files[name]=hash(b);}
+const source=path.join(stage,'MultiAnalyzerGoldHome.mq5');
+if(!fs.readFileSync(source,'utf8').includes(`#property version "${mqlVersion}"`))throw Error('MQL_VERSION_MISMATCH');
+cp.spawnSync(compiler,[`/compile:${source}`,'/log'],{windowsHide:true,timeout:120000});
+const logFile=path.join(stage,'MultiAnalyzerGoldHome.log');
+if(!fs.existsSync(logFile)||!/Result: 0 errors, 0 warnings,/.test(fs.readFileSync(logFile).toString('utf16le')))throw Error('COMPILER_NOT_CLEAN_SEE_'+logFile);
+const binary=fs.readFileSync(path.join(stage,'MultiAnalyzerGoldHome.ex5'));files['MultiAnalyzerGoldHome.ex5']=hash(binary);
+const manifest={version,baseVersion,mqlVersion,compiler:{errors:0,warnings:0},files};
+fs.writeFileSync(path.join(stage,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+const python=`import sys,zipfile,pathlib,json,hashlib\np=pathlib.Path(sys.argv[1]);out=pathlib.Path(sys.argv[2])\nwith zipfile.ZipFile(out,'x',compression=zipfile.ZIP_DEFLATED) as z:\n for name in sys.argv[3:]:\n  i=zipfile.ZipInfo(name,(2026,1,1,0,0,0));i.compress_type=zipfile.ZIP_DEFLATED;z.writestr(i,(p/name).read_bytes())\nwith zipfile.ZipFile(out) as z:\n assert z.testzip() is None\n m=json.loads(z.read('manifest.json'))\n assert set(z.namelist())==set(m['files'])|{'manifest.json'}\n for name,digest in m['files'].items(): assert hashlib.sha256(z.read(name)).hexdigest()==digest\n`;
+const result=cp.spawnSync('python',['-c',python,stage,target,...names,'MultiAnalyzerGoldHome.ex5','manifest.json'],{encoding:'utf8',windowsHide:true});if(result.status!==0)throw Error('ZIP_VERIFY_FAILED_'+result.stderr);
+const bytes=fs.readFileSync(target),meta={version,baseVersion,mqlVersion,channel:'home',file,bytes:bytes.length,sha256:hash(bytes),compiledSha256:hash(binary),compiler:{errors:0,warnings:0},localAlerts:'A/S by default; B/C preserved in AI export',emailBridgeIncluded:false,automaticTrading:false};
+fs.writeFileSync(path.join(root,'downloads/mt5-home-latest.json'),JSON.stringify(meta,null,2)+'\n');
+const templatePath=path.join(__dirname,'download-page.html');let template=fs.readFileSync(templatePath,'utf8');
+const previous=template.match(/<section id="home"[\s\S]*?<\/section>/)?.[0];if(!previous)throw Error('HOME_PAGE_SECTION_MISSING');
+let section=previous.replace(/1\.0\.0-home\.\d+/g,version).replace(/home\.\d+/g,'home.8').replace(/\d[\d,]* bytes/,bytes.length.toLocaleString('en-US')+' bytes').replace(/[a-f0-9]{64}/g,meta.sha256);
+section=section.replace(/<p>このチャットで使用中の[\s\S]*?<\/p>/,'<p><strong>'+version+'</strong> は、BULL/BEAR初動サインを残して画面操作を整理した版です。通常は6ボタン、説明は「情報」ひとつにまとめて初期OFF。BBや通知などの操作は「表示設定」で開きます。通常版preview.15を基にした別系統で、サイン・撤回・観測記録の条件はhome.7から変更していません。</p>');
+section=section.replace(/履歴の同期を待ち、[\s\S]*?を確認します。/,'履歴の同期を待ち、「初動 ON」でサインを確認します。初期の端末内通知はA/Sのみ。「情報 ON」で <code>'+version+'</code> を確認し、通常はOFFへ戻します。「表示設定」でBB・リボン・前日VP・初動通知などを切り替えられます。');
+section=section.replace(/稼働中のhome\.8と同じ配布ZIPです。/,'UI整理版home.8の配布ZIPです。');
+template=template.replace(previous,section);fs.writeFileSync(templatePath,template);
+fs.writeFileSync(path.join(root,'mt5.html'),page(JSON.parse(fs.readFileSync(path.join(root,'downloads/mt5-latest.json')))));
+const indexPath=path.join(root,'index.html');fs.writeFileSync(indexPath,fs.readFileSync(indexPath,'utf8').replace(/家用home\.\d+・初動BULL\/BEARと朝ゾーン/,'家用home.8・初動BULL/BEARとコンパクト操作'));
+console.log(JSON.stringify({compiled:true,...meta,stage}));

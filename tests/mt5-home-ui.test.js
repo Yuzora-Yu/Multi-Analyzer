@@ -1,0 +1,41 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),cp=require('node:child_process');
+const root=path.resolve(__dirname,'..'),dir=path.join(root,'mt5/home');
+const main=fs.readFileSync(path.join(dir,'MultiAnalyzerGoldHome.mq5'),'utf8');
+const early=fs.readFileSync(path.join(dir,'MAEarlyView.mqh'),'utf8');
+// Execute the native presentation functions with chart-object/API stubs.
+// This checks behavior; native rendering is checked separately in MT5.
+function body(source,name){const re=new RegExp('(?:void|int|string) '+name+'\\([^\\n]*?\\) \\{'),m=re.exec(source);assert(m,name);let depth=1,end=m.index+m[0].length,start=end;while(depth&&end<source.length){if(source[end]==='{')depth++;if(source[end]==='}')depth--;end++;}assert.equal(depth,0);return source.slice(start,end-1);}
+function js(s){return s.replace(/\b(?:string|int|double|bool|datetime|MAEarlyEvent) (\w+)\[\]=\{([^;]*?)\};/g,'let $1=[$2];').replace(/\b(?:string|int|double) (\w+)\[\];/g,'let $1=[];').replace(/\b(?:const\s+)?(?:int|string|double|bool|datetime|color|MAEarlyEvent)\s+/g,'let ').replace(/\((?:int|double|ENUM_TIMEFRAMES)\)/g,'');}
+function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext({objects,calls,prefix:'test_',settingsOpen:false,showDetails:false,showBands:true,showBB:true,showRibbon:true,showSignals:true,showCloud:true,showRetired:true,showAllZoneFrames:false,showZoneLabels:true,showPDisplayTrace:true,showSessionProfile:true,showMorning:true,showDayMap:false,showEarly:true,earlyNotify:true,earlyDirty:true,EarlyMinimumDisplayRank:1,EarlyDisplayCount:16,_Symbol:'GOLD',PERIOD_M1:1,_Point:.01,key:'same-settings',panelText:'',
+ earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
+ MathMax:Math.max,MathMin:Math.min,MathFloor:Math.floor,MathCeil:Math.ceil,ArraySize:a=>a.length,ArrayResize:(a,n)=>a.length=n,
+ ObjectDelete:(_,n)=>objects.delete(n),ObjectsDeleteAll:(_,p)=>{for(const n of objects.keys())if(n.startsWith(p))objects.delete(n);},
+ Button:(name,text,slot,on,action)=>objects.set('test_'+name,{type:'button',slot,on,text,action}),
+ ObjectCreate:(_,n,type)=>objects.set(n,{type}),ObjectSetInteger:()=>{},ObjectSetString:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},
+ OBJPROP_TOOLTIP:'tooltip',OBJ_RECTANGLE_LABEL:'box',OBJ_LABEL:'label',OBJ_ARROW:'arrow',OBJPROP_TEXT:'text',
+ ChartGetInteger:(_,k)=>k==='width'?width:600,CHART_WIDTH_IN_PIXELS:'width',
+ MorningText:()=> '朝ゾーン\n固定した帯',DayMapText:()=> '前日地図',EarlyStatusText:()=> 'M1 BULL A',LiveCostSummary:()=> '費用状態',
+ StringLen:s=>s.length,StringGetCharacter:(s,i)=>s.charCodeAt(i),StringSubstr:(s,i,n)=>s.slice(i,i+n),StringReplace:()=>{},StringSplit:(s,sep,out)=>{out.push(...s.split(sep));return out.length;},
+ LightChart:()=>true,SignalText:(...args)=>calls.push({signal:args[0]}),EarlyTip:()=> 'source tooltip',MAEarlyGradeName:()=> 'A',MAEarlyTypeName:()=> '撤回',TimeToString:()=> '12:00',IntegerToString:String,
+ iBarShift:()=>0,iLow:()=>3999,iHigh:()=>4001,
+ GlobalVariableSet:(...a)=>calls.push({persist:a}),Controls:null,SetPlots:()=>{},Refresh:()=>{},PaintSessionProfile:()=>{},ChartRedraw:()=>{},EarlyNotificationTest:()=>calls.push('test'),ExportAnalysis:()=>calls.push('export'),
+ CHARTEVENT_CHART_CHANGE:1,CHARTEVENT_OBJECT_CLICK:2,ApplyPalette:()=>{},RenderCandidates:()=>0,BandCaption:()=>{},PaintSignals:()=>{},PaintProfile:()=>{},RefreshEarly:()=>{},
+});
+ // Constants affect only styling and type checks in this harness.
+ for(const n of main.match(/\b(?:OBJPROP_[A-Z_]+|CORNER_LEFT_UPPER|clr[A-Za-z]+|TIME_[A-Z_]+)\b/g)||[])if(!(n in c))c[n]=n;
+ let panel=js(body(main,'Panel')).replace(/C'[^']*'/g,'0');
+ let paint=js(body(early,'PaintEarly')).replace(/C'[^']*'/g,'0');
+ const pure=fs.readFileSync(path.join(dir,'MAHomeUiCore.mqh'),'utf8');
+ for(const [name,args] of [['MAHomeColumns','width'],['MAHomeControlCount','expanded'],['MAHomePanelTop','width,expanded']])vm.runInContext(`function ${name}(${args}){${js(body(pure,name))}}`,c);
+ vm.runInContext(`function PanelTop(){return MAHomePanelTop(${width},settingsOpen)};function Controls(){${js(body(main,'Controls'))}};function Panel(text){${panel}};function PaintEarly(force=false){${paint}};function OnChartEvent(id,lparam,dparam,sparam){${js(body(main,'OnChartEvent'))}}`,c);
+ return c;
+}
+test('closed info has no box while the six controls and native BULL marker/label remain',()=>{const c=ui();c.Controls();c.Panel('technical');c.PaintEarly(true);assert.deepEqual([...c.objects.values()].filter(x=>x.type==='button').map(x=>x.slot),[0,1,2,3,4,5]);assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.objects.get('test_early.dot0')?.type,'arrow');assert.equal(c.calls.filter(x=>x.signal).length,1);assert(!c.objects.has('test_early.header'));});
+test('one info button opens and closes all explanatory text without changing initial signals or notifications',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,1);assert.equal(c.objects.get('test_panel0')?.text,'M1 BULL A');assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);});
+test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,16);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,6);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('responsive slots stay on the chart and release the unused explanation height',()=>{for(const width of [260,440,648,828,1838]){const c=ui(width);for(const expanded of [false,true]){const columns=c.MAHomeColumns(width),count=c.MAHomeControlCount(expanded);for(let slot=0;slot<count;slot++){assert(12+(slot%columns)*100+96<=width);assert(22+Math.floor(slot/columns)*30+26<c.MAHomePanelTop(width,expanded));}}assert(c.MAHomePanelTop(width,false)<=c.MAHomePanelTop(width,true));}assert.equal(ui().MAHomePanelTop(828,false),58);});
+test('presentation never consumes or rewrites source events and observation cores remain home.7 bytes',()=>{const c=ui();const events=JSON.stringify(c.earlyEvents);for(const name of ['details','settings','early','early','details','settings'])c.OnChartEvent(2,0,0,'test_'+name);assert.equal(JSON.stringify(c.earlyEvents),events);assert.match(main,/showDetails=InitialDetails;settingsOpen=false;/);assert(!main.includes('showDetails=GlobalVariableCheck'));assert(main.includes('ObjectsDeleteAll(0,"MAGold_"+IntegerToString(ChartID())+"_");'));assert(main.includes('showMorning=InitialMorningMap;'));assert(main.includes('earlyNotify=GlobalVariableCheck(key+".earlyNotify")'));
+ const script="import zipfile,pathlib;z=zipfile.ZipFile('downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip');p=pathlib.Path('mt5/home');names=['MAFlowCore.mqh','MAZoneCore.mqh','MAEarlyCore.mqh','MAHistoryCore.mqh','MAResponseCore.mqh','MABrokerCost.mqh','MAZoneImportance.mqh','MAPDisplayCore.mqh','MADayMapCore.mqh','MAMorningCore.mqh','MAMorningView.mqh','MAEarlyLedgerView.mqh','MAEarlyExitsView.mqh','MAEarlyContinuityView.mqh'];[(None if (p/n).read_bytes().replace(b'\\r\\n',b'\\n')==z.read(n).replace(b'\\r\\n',b'\\n') else (_ for _ in ()).throw(Exception(n))) for n in names];old=z.read('MAEarlyView.mqh').decode('utf-8-sig').replace('\\r\\n','\\n');new=(p/'MAEarlyView.mqh').read_text(encoding='utf-8');assert old[:old.index('string EarlyTip')]==new[:new.index('string EarlyTip')];assert old[old.index('void EarlyNotificationTest'):]==new[new.index('void EarlyNotificationTest'):];print('unchanged cores and acquisition/export verified')";
+ const r=cp.spawnSync('python',['-c',script],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(r.status,0,r.stderr);
+});
