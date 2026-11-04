@@ -15,7 +15,7 @@ function setup({tf='15m',closed=false}={}){
   const request=()=>{const d=deferred();requests.push(d);return d.promise;};
   const loader=vm.runInNewContext(source+';loadAllData',{
     markerPanel:{render:view=>markerViews.push(view)},window:{MultiAnalyzerMarkerDetails:require('../marker-details')},snapshotHealth:()=>null,state,$:element,stopRealtime:()=>{},currentInstrument:()=>({name:'BITCOIN',symbol:'BTCUSDT',sourceLabel:'BINANCE BTC SPOT'}),currentTf:()=>({label:tf,minutes:tf==='15m'?15:5}),
-    demoPanel:null,pauseClosedMarket:()=>closed,refreshServices:()=>{},refreshSnapshot:request,fetchKlines:request,
+    demoPanel:null,earlyPanel:null,pauseClosedMarket:()=>closed,refreshServices:()=>{},refreshSnapshot:request,fetchKlines:request,
     TF:{'5m':{limit:500},'15m':{limit:500},'1h':{limit:500},'4h':{limit:500}},
     setLoading:()=>{},setConnection:(...args)=>connections.push(args),INITIAL_PARAMS:new URLSearchParams(),STATIC_HOST:true,
     connectRealtime:()=>{},setInterval:()=>1,clearInterval:()=>{},console:{error:e=>errors.push(e.message)},Date,Promise

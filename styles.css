@@ -17,6 +17,14 @@
   --radius: 14px;
   --header-height: 58px;
 }
+.early-context{font-size:12px;line-height:1.65;overflow-wrap:anywhere}
+.early-context .early-signal{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px}
+.early-signal strong{font-size:17px}.early-side-bull strong{color:var(--green,#43d49d)}.early-side-bear strong{color:var(--red,#ff6b78)}
+.early-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}.early-fields>div{min-width:0}
+.early-fields dt{color:var(--muted);font-size:11px}.early-fields dd{margin:0;font-size:14px;font-variant-numeric:tabular-nums}
+.early-context .early-observation,.early-context small{color:var(--muted);font-size:11px}.early-context small{display:block;line-height:1.6}
+.early-first-exit{padding:8px 0;border-top:1px solid var(--border)}.early-warning{color:#e6b85c}
+.early-history{margin:8px 0;padding-top:8px;border-top:1px solid var(--border)}.early-history summary{cursor:pointer;color:var(--text)}
 
 .workspace-modes { display:flex; gap:8px; align-items:center; padding:6px 10px; flex-shrink:0; border-bottom:1px solid var(--border); }
 .workspace-modes span { font-size:11px; color:var(--muted); }

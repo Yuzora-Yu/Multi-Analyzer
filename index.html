@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=zone-importance1">
+  <link rel="stylesheet" href="styles.css?v=zone-importance1-early4">
   <script defer src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
   <script defer src="market-feed.js?v=4.3.3-session"></script>
   <script defer src="price-basis.js?v=1"></script>
@@ -19,6 +19,9 @@
   <script defer src="chart-viewport.js?v=1"></script>
   <script defer src="flow-core.js?v=4.3.1-ui6"></script>
   <script defer src="strategy-core.js?v=4.3.4"></script>
+  <script defer src="early-alert-core.js?v=early-v1-web1"></script>
+  <script defer src="early-alert-view.js?v=5"></script>
+  <script defer src="early-alert-controller.js?v=4"></script>
   <script defer src="zone-focus.js?v=1"></script>
   <script defer src="zone-view.js?v=1"></script>
   <script defer src="zone-geometry.js?v=1"></script>
@@ -36,7 +39,7 @@
   <script defer src="chart-evidence.js?v=4.3.4-exit-layout1"></script>
   <script defer src="marker-details.js?v=3-exit-blue"></script>
   <script defer src="demo-panel.js?v=4-pending-window"></script>
-  <script defer src="app.js?v=4.3.4-daymap1"></script>
+  <script defer src="app.js?v=4.3.4-early5"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -164,6 +167,7 @@
                   <div class="smc-context market-map" id="checkpointStatus" aria-live="polite" hidden></div>
                   <div class="smc-context market-map market-brief" id="marketBrief" aria-live="polite"></div>
                   <div class="smc-context market-map" id="dayMap" aria-live="polite"></div>
+                  <div class="smc-context market-map early-context" id="earlyContext" aria-live="polite">M1初動の取得待ち</div>
                   <div class="smc-context market-map reversal-context" id="reversalContext" aria-live="polite"></div>
                   <div class="smc-context market-map price-response" id="priceResponse" aria-live="polite"></div>
                   <div class="smc-context market-map" id="marketMap" aria-live="polite"></div>

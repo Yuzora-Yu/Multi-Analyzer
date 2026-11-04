@@ -88,6 +88,7 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
   let demoPanel = null;
   let markerPanel = null;
+  let earlyPanel = null;
   function demoContext(){return {asset:state.instrumentId,offline:state.offlineCsv,archived:INITIAL_PARAMS.has('snapshot'),marketClosed:!Feed.collectionPolicy(state.instrumentId).allowed,snapshotId:state.snapshot?.id||null};}
 
   function currentInstrument() { return INSTRUMENTS[state.instrumentId]; }
@@ -184,6 +185,7 @@
     state.reversalContext=null;
     if($('reversalContext'))$('reversalContext').textContent='GOLD休場・新しい反転候補の表示を停止しています。';
     if($('priceResponse'))$('priceResponse').textContent='GOLD休場・短期圧力の更新を停止しています。';
+    if($('earlyContext'))$('earlyContext').textContent='M1初動：GOLD休場・新規判定停止';
     state.redrawFlow?.();
     return true;
   }
@@ -197,7 +199,7 @@
     if(loadId!==state.loadId)return;
     if(snapshot.version!==Core.VERSION||snapshot.asset!==state.instrumentId){state.snapshotError=true;if(state.snapshot)analyzeAndRender();throw new Error(snapshot.version!==Core.VERSION?'分析バージョンが更新されています。ページを再読み込みしてください':'通知の銘柄が一致しません');}
     state.snapshotError=false;
-    if(state.snapshot?.id===snapshot.id){demoPanel?.refresh();analyzeAndRender();return;}
+    if(state.snapshot?.id===snapshot.id){demoPanel?.refresh();analyzeAndRender();await refreshEarlyContext(loadId);return;}
     state.snapshot=snapshot;
     state.data=Feed.input(snapshot);
     state.analysisKey=null;
@@ -205,6 +207,7 @@
     state.feedAt=Date.now();
     analyzeAndRender();renderChart();
     demoPanel?.refresh();
+    await refreshEarlyContext(loadId);
   }
 
   function resetAnalysisView() {
@@ -223,6 +226,7 @@
       $(`${prefix}Rsi`).textContent='—';$(`${prefix}Adx`).textContent='—';
     }
     state.reversalContext=null;
+    if($('earlyContext'))$('earlyContext').textContent='M1初動の取得待ち';
     for (const id of ['dayMap','marketBrief','reversalContext','priceResponse','marketMap','trendContext','flowSummary','smcContext','smcDetails']) $(id).textContent='データ取得後に判定します。';
     $('checkpointStatus').textContent='';$('checkpointStatus').hidden=true;
     $('snapshotHealth').hidden=false;$('snapshotHealth').textContent='共通判定の確認待ち';
@@ -249,6 +253,7 @@
 
   async function loadAllData() {
     stopRealtime();
+    earlyPanel?.reset();
     const loadId = ++state.loadId;
     state.analysisKey = null;
     state.chartFitted = false;
@@ -279,6 +284,8 @@
       if(state.tf==='15m'){
         await refreshSnapshot();
         if(loadId!==state.loadId)return;
+        await loadEarlyContext(loadId);
+        if(loadId!==state.loadId)return;
         setLoading(false);setConnection('live',INITIAL_PARAMS.has('snapshot')?'保存判定の再生':'確定足取得済み');if(!INITIAL_PARAMS.has('snapshot'))connectRealtime();
         state.snapshotTimer=setInterval(()=>refreshSnapshot().catch(e=>{setConnection('error',e.message);}),30000);
         return;
@@ -295,6 +302,8 @@
       state.data.m15 = m15 || exec;
       state.data.h1 = h1 || exec;
       state.data.h4 = h4;
+      await loadEarlyContext(loadId);
+      if(loadId!==state.loadId)return;
       state.livePrice = exec.at(-1)?.close ?? null;
       await refreshMicroData();
       if (loadId !== state.loadId) return;
@@ -313,6 +322,33 @@
       setConnection('error', '取得失敗');
       $('actionHeadline').textContent = '— データ取得失敗・判断待機';
     }
+  }
+
+  async function loadEarlyContext(loadId){
+    if(!earlyPanel)return;
+    await earlyPanel.load({asset:state.instrumentId,archived:INITIAL_PARAMS.has('snapshot'),offline:state.offlineCsv,
+      m1:state.tf==='1m'?state.data.exec:[],m5:state.tf==='5m'?state.data.exec:[],h1:state.data.h1});
+    if(loadId===state.loadId)renderEarlyContext();
+  }
+
+  async function refreshEarlyContext(loadId){
+    if(!earlyPanel||state.offlineCsv||INITIAL_PARAMS.has('snapshot')||!Feed.collectionPolicy(state.instrumentId).allowed)return;
+    await earlyPanel.refresh();
+    if(loadId===state.loadId)renderEarlyContext();
+  }
+
+  function renderEarlyContext(){
+    const root=$('earlyContext');if(!root||!earlyPanel)return;
+    if(state.offlineCsv||INITIAL_PARAMS.has('snapshot')){root.textContent='M1初動：この保存記録には初動用の入力がありません。';return;}
+    if(!Feed.collectionPolicy(state.instrumentId).allowed){root.textContent='M1初動：GOLD休場・新規判定停止';return;}
+    const view=earlyPanel.evaluate(),s=earlyPanel.inspect();
+    if(!view?.ready){root.textContent='M1初動：'+(s.error==='EARLY_INSTRUMENT_SPEC_UNAVAILABLE'?'最小価格刻みの確認待ち':s.error==='EARLY_DATA_UNAVAILABLE'?'M1・M5の取得失敗。再取得を待っています。':window.MultiAnalyzerEarlyView.label(view));return;}
+    const markup=window.MultiAnalyzerEarlyView.html(view,s.observation,{formatPrice:fmt,warning:s.recordWarning,confirmationPending:s.confirmationPending,finalityWarning:s.finalityWarning});
+    if(root.__earlyMarkup===markup&&root.querySelector('h3'))return;
+    const opened=new Set([...root.querySelectorAll('details[data-early-detail]')].filter(d=>d.open).map(d=>d.dataset.earlyDetail));
+    root.innerHTML=markup;
+    root.querySelectorAll('details[data-early-detail]').forEach(d=>{d.open=opened.has(d.dataset.earlyDetail);});
+    root.__earlyMarkup=markup;
   }
 
   function analysisSettings(overrides = {}) {
@@ -378,7 +414,7 @@
       state.ws = ws;
       ws.onopen = () => {
         if (state.ws !== ws) return;
-        ws.send(JSON.stringify({op:'subscribe',args:['kline.'+(currentTf().minutes===1440?'D':currentTf().minutes)+'.'+cfg.symbol]}));
+        ws.send(JSON.stringify({op:'subscribe',args:[...new Set([currentTf().minutes===1440?'D':String(currentTf().minutes),'1','5','60'])].map(tf=>'kline.'+tf+'.'+cfg.symbol)}));
         setConnection('live', '価格ライブ・判定は確定足');
         clearInterval(state.pollTimer);
       };
@@ -386,12 +422,14 @@
       ws.onmessage = event => {
         if (state.ws !== ws) return;
         if(pauseClosedMarket())return;
-        state.feedAt = Date.now();
-        setConnection('live', 'リアルタイム');
         try {
           const payload = JSON.parse(event.data);
           const k = payload.data?.[0];
           if (!k) return;
+          if(earlyPanel?.ingest(payload))renderEarlyContext();
+          if(String(k.interval)!==(currentTf().minutes===1440?'D':String(currentTf().minutes)))return;
+          state.feedAt = Date.now();
+          setConnection('live', 'リアルタイム');
           const candle = { time: Number(k.start), open: Number(k.open), high: Number(k.high), low: Number(k.low), close: Number(k.close), volume: Number(k.volume) };
           if(!Feed.marketOpen(state.instrumentId,candle.time))return;
           upsertCandle(state.data.exec, candle);
@@ -442,6 +480,8 @@
         state.feedAt = Date.now();
         setConnection('live', '15秒ポーリング');
         for (const c of rows) upsertCandle(state.data.exec, c);
+        await refreshEarlyContext(loadId);
+        if(loadId!==state.loadId)return;
         state.livePrice = rows.at(-1)?.close ?? state.livePrice;
         analyzeAndRender();
         renderChart();
@@ -710,6 +750,7 @@
 
   function renderDecision() {
     const a = state.analysis;
+    renderEarlyContext();
     const badge = $('signalBadge');
     badge.textContent = (INITIAL_PARAMS.has('snapshot')?'記録: ':'')+stateLabel(a.state);
     const sheetSummary = $('sheetSummary');
@@ -1319,6 +1360,10 @@
   }
 
   function init() {
+    const EarlyController=window.MultiAnalyzerEarlyController;
+    earlyPanel=EarlyController?.create({fetchKlines,fetchJson,
+      read:()=>JSON.parse(localStorage.getItem(EarlyController.STORAGE_KEY)||'null'),
+      write:value=>localStorage.setItem(EarlyController.STORAGE_KEY,JSON.stringify(value))})||null;
     markerPanel=window.MultiAnalyzerMarkerDetails?.create($('markerExplanations'))||null;
     if (window.matchMedia('(max-width: 1024px)').matches) $('chartRange').value = '90';
     window.MultiAnalyzerReview.init({getAsset:()=>state.instrumentId,getArchiveId:()=>INITIAL_PARAMS.get('snapshot'),onLayout:scheduleChartResize});
