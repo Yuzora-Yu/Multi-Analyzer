@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>GOLD アジア時間の予想 | Multi-Analyzer</title>
+  <link rel="stylesheet" href="forecast.css">
+  <script defer src="forecast.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="masthead-brand" href="./"><span aria-hidden="true">MA</span> MULTI-ANALYZER</a>
+    <a class="quiet-link" href="./">相場分析へ</a>
+  </header>
+  <main class="forecast-shell" id="goldForecast">
+    <div class="page-heading">
+      <h1>GOLD アジア時間の予想</h1>
+      <label id="forecastArchive" hidden>予想日 <select id="forecastDate"></select></label>
+    </div>
+    <p id="forecastStatus" role="status">予想を読み込み中</p>
+    <article id="forecastContent" hidden>
+      <header class="forecast-header">
+        <p id="forecastSession" class="session-line"></p>
+        <h2 id="forecastThesis"></h2>
+        <p id="forecastSummary" class="forecast-summary"></p>
+        <dl class="quote-strip" id="forecastMeta"></dl>
+        <p id="forecastPublication" class="publication-note" hidden></p>
+      </header>
+      <figure class="forecast-figure">
+        <a id="forecastImageLink" target="_blank" rel="noopener"><img id="forecastImage" alt=""></a>
+        <figcaption><span id="forecastCaption"></span><a id="forecastDownload" download>PNGを保存 ↓</a></figcaption>
+      </figure>
+      <section aria-labelledby="scenarioTitle">
+        <h2 class="section-title" id="scenarioTitle">値動きの分岐</h2>
+        <div class="scenario-grid" id="forecastScenarios"></div>
+      </section>
+      <div class="analysis-grid">
+        <section class="analysis-panel" aria-labelledby="levelsTitle">
+          <h2 class="section-title" id="levelsTitle">反応を見たい価格帯</h2>
+          <dl class="evidence-list level-list" id="forecastLevels"></dl>
+        </section>
+        <section class="analysis-panel" aria-labelledby="trendTitle">
+          <h2 class="section-title" id="trendTitle">時間足別の見立て</h2>
+          <dl class="evidence-list" id="forecastTechnicals"></dl>
+        </section>
+      </div>
+      <div class="analysis-grid">
+        <section class="analysis-panel" aria-labelledby="macroTitle">
+          <h2 class="section-title" id="macroTitle">材料と時間帯</h2>
+          <dl class="evidence-list" id="forecastMacro"></dl>
+        </section>
+        <section class="analysis-panel review-panel" aria-labelledby="reviewTitle">
+          <h2 class="section-title" id="reviewTitle">翌日の検証条件</h2>
+          <p id="forecastReviewDate"></p>
+          <ol id="forecastRules"></ol>
+          <a id="forecastRecord" download>予想と判定条件のJSONを保存 ↓</a>
+        </section>
+      </div>
+    </article>
+  </main>
+</body>
+</html>

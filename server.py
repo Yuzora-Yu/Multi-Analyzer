@@ -107,12 +107,15 @@ class Handler(SimpleHTTPRequestHandler):
             '/zone-geometry.js', '/zone-importance.js', '/zone-checkpoint.js', '/trend-context.js',
             '/snapshot-health.js', '/demo-panel.js', '/market-knowledge.js', '/market-brief.js', '/day-map.js',
             '/reversal-context.js', '/reversal-chart.js', '/price-response.js',
+            '/forecast.html', '/forecast.css', '/forecast.js', '/forecasts/gold/index.json',
             '/mt5.html', '/downloads/mt5-latest.json',
             '/downloads/mt5-home-latest.json', '/downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip',
             '/downloads/MultiAnalyzerGoldHome-1.0.0-home.8.zip',
             '/downloads/MultiAnalyzerGoldHome-1.0.0-home.9.zip',
         })
         if re.fullmatch(r'/downloads/MultiAnalyzerGold-\d+\.\d+\.\d+(?:-preview\.\d+)?\.zip', parsed.path):
+            allowed.add(parsed.path)
+        if re.fullmatch(r'/forecasts/gold/[0-9]{4}-[0-9]{2}-[0-9]{2}/(?:forecast\.json|chart\.png)', parsed.path):
             allowed.add(parsed.path)
         if parsed.path not in allowed:
             self._error(HTTPStatus.NOT_FOUND, "Not found")
