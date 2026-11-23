@@ -63,7 +63,8 @@
   function evaluate(){
    if(mode!=='LIVE'||!allowed(now())){result=null;error=mode==='LIVE'?'MARKET_CLOSED':mode==='ARCHIVED'?'ARCHIVE_HAS_NO_M1_INPUT':'OFFLINE_HAS_NO_M1_INPUT';return null;}
    if(!point||now()-pointObservedAt>6*3600000){result=null;if(error!=='EARLY_DATA_UNAVAILABLE')error='EARLY_INSTRUMENT_SPEC_UNAVAILABLE';return null;}
-   try{result=View.compute({...frames,point,now:now(),sourceKey:SOURCE,volumeBasis:'EXCHANGE_VOLUME'});error=null;
+   try{result=View.compute({...frames,point,now:now(),sourceKey:SOURCE,volumeBasis:'EXCHANGE_VOLUME',
+     trackingFinality:{sessionStartedAt,m1:confirmed.m1}});error=null;
     if(result.ready&&!storageBlocked){try{const proofs=new Map(result.events.map(e=>[e.id,finality(e)]).filter(([,p])=>p)),eligibleIds=new Set(revisionCapacityBlocked?[]:proofs.keys()),
       next=View.observe(observed,result,now(),{eligibleIds});
       for(const [id,r]of Object.entries(next.receipts))if(!observed?.receipts[id])r.providerFinality=proofs.get(id);

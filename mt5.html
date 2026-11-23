@@ -20,6 +20,19 @@
   <a href="./">← アナライザーへ戻る</a>
   <h1>Gold・BTC・ドル円を、MT5上で分析</h1>
   <p>Windows版MT5向けのカスタムインジケーターです。装着した銘柄の確定足から計算し、XMなどの業者が配信するFX・貴金属・暗号資産・指数などのCFDに使えます。コンパイル済みのex5を同梱しています。</p>
+  <section id="home-wave-preview" aria-label="家用MT5のBULL／BEAR追跡">
+    <h2>家用MT5のBULL／BEAR追跡</h2>
+    <p><strong>1.0.0-home.10-preview.1</strong> は、GOLD・BTCUSDなど、装着した銘柄のBULL／BEARを表示します。M1では追跡中のA/Sの撤退ライン、上位足では初動サインの説明で追跡状態と対応EXITを確認できます。</p>
+    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.10-preview.1.zip" download>家用MT5をダウンロード（ZIP）</a>
+    <ol>
+      <li>ZIPを展開し、<code>MultiAnalyzerHomeWavePreview.ex5</code> を取り出します。</li>
+      <li>MT5のデータフォルダで <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.10-preview.1/</code> にコピーします。</li>
+      <li>ナビゲータの「指標」を更新し、入力設定を保存したうえで既存版から差し替えます。チャートの「初動」をONにすると、BULL／BEARを表示します。</li>
+    </ol>
+    <p>XMのGOLD・BTCUSDのM5チャートで装着、接続、AI保存の6時間足を確認しました。予測性能は引き続き検証中です。本人宛てメールを使う場合は別途中継設定が必要です。</p>
+    <details><summary>ZIPのSHA-256</summary><code class="digest">d31e77a31c5864b78bb9d0e02f062f74f070dc86ec3934f23a256de67e1b71a8</code></details>
+  </section>
+
   <section id="home" aria-label="BULL BEAR対応の家用版">
     <h2>家用 home.9 <small>BULL / BEAR 対応</small></h2>
     <p><strong>1.0.0-home.9</strong> は、保持方向の計算起点を固定し、再起動後も状態を引き継ぐ版です。従来のTURN表示は「保持方向 上／下」へ変更し、初回の方向確立を切替サインから除きました。BULL/BEAR・P・EXITの条件は変更していません。</p>

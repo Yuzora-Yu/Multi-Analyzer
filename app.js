@@ -69,6 +69,7 @@
     showReversalBands: loadReversalBands(),
     reversalContext: null,
     priceLines: [],
+    earlyWithdrawalLine: null,
     chartResizeObserver: null,
     chartResizeFrame: 0,
     chartSize: { width: 0, height: 0 },
@@ -186,6 +187,7 @@
     if($('reversalContext'))$('reversalContext').textContent='GOLD休場・新しい反転候補の表示を停止しています。';
     if($('priceResponse'))$('priceResponse').textContent='GOLD休場・短期圧力の更新を停止しています。';
     if($('earlyContext'))$('earlyContext').textContent='M1初動：GOLD休場・新規判定停止';
+    renderEarlyWithdrawal();
     state.redrawFlow?.();
     return true;
   }
@@ -227,6 +229,7 @@
     }
     state.reversalContext=null;
     if($('earlyContext'))$('earlyContext').textContent='M1初動の取得待ち';
+    renderEarlyWithdrawal();
     for (const id of ['dayMap','marketBrief','reversalContext','priceResponse','marketMap','trendContext','flowSummary','smcContext','smcDetails']) $(id).textContent='データ取得後に判定します。';
     $('checkpointStatus').textContent='';$('checkpointStatus').hidden=true;
     $('snapshotHealth').hidden=false;$('snapshotHealth').textContent='共通判定の確認待ち';
@@ -337,13 +340,20 @@
     if(loadId===state.loadId)renderEarlyContext();
   }
 
-  function renderEarlyContext(){
+  function renderEarlyContext(panel = null){
     const root=$('earlyContext');if(!root||!earlyPanel)return;
-    if(state.offlineCsv||INITIAL_PARAMS.has('snapshot')){root.textContent='M1初動：この保存記録には初動用の入力がありません。';return;}
-    if(!Feed.collectionPolicy(state.instrumentId).allowed){root.textContent='M1初動：GOLD休場・新規判定停止';return;}
-    const view=earlyPanel.evaluate(),s=earlyPanel.inspect();
-    if(!view?.ready){root.textContent='M1初動：'+(s.error==='EARLY_INSTRUMENT_SPEC_UNAVAILABLE'?'最小価格刻みの確認待ち':s.error==='EARLY_DATA_UNAVAILABLE'?'M1・M5の取得失敗。再取得を待っています。':window.MultiAnalyzerEarlyView.label(view));return;}
-    const markup=window.MultiAnalyzerEarlyView.html(view,s.observation,{formatPrice:fmt,warning:s.recordWarning,confirmationPending:s.confirmationPending,finalityWarning:s.finalityWarning});
+    if(state.offlineCsv||INITIAL_PARAMS.has('snapshot')){renderEarlyWithdrawal();root.textContent='M1初動：この保存記録には初動用の入力がありません。';return;}
+    if(!Feed.collectionPolicy(state.instrumentId).allowed){renderEarlyWithdrawal();root.textContent='M1初動：GOLD休場・新規判定停止';return;}
+    if(!panel){earlyPanel.evaluate();panel=earlyPanel.inspect();}
+    const view=panel.result;
+    renderEarlyWithdrawal(panel);
+    if(view?.ready&&view.status==='CURRENT_RECONSTRUCTION'&&!earlySourceFresh(view)){
+      const message='M1初動：M1の更新停止・初動判定を保留';
+      if(root.textContent!==message)root.textContent=message;
+      return;
+    }
+    if(!view?.ready){root.textContent='M1初動：'+(panel.error==='EARLY_INSTRUMENT_SPEC_UNAVAILABLE'?'最小価格刻みの確認待ち':panel.error==='EARLY_DATA_UNAVAILABLE'?'M1・M5の取得失敗。再取得を待っています。':window.MultiAnalyzerEarlyView.label(view));return;}
+    const markup=window.MultiAnalyzerEarlyView.html(view,panel.observation,{formatPrice:fmt,warning:panel.recordWarning,confirmationPending:panel.confirmationPending,finalityWarning:panel.finalityWarning});
     if(root.__earlyMarkup===markup&&root.querySelector('h3'))return;
     const opened=new Set([...root.querySelectorAll('details[data-early-detail]')].filter(d=>d.open).map(d=>d.dataset.earlyDetail));
     root.innerHTML=markup;
@@ -351,6 +361,26 @@
     root.__earlyMarkup=markup;
   }
 
+  function renderEarlyWithdrawal(panel = null) {
+    const series = state.candleSeries;
+    const valid = series && state.instrumentId === 'gold' && !state.offlineCsv &&
+      !INITIAL_PARAMS.has('snapshot') && !state.marketPaused && !snapshotHealth()?.blocked &&
+      earlySourceFresh(panel?.result);
+    const view = valid ? window.MultiAnalyzerEarlyView.withdrawalLine(panel.result, panel.observation) : null;
+    const current = state.earlyWithdrawalLine;
+    if (current && view && current.series === series && current.id === view.id && current.price === view.price) return;
+    if (current) current.series.removePriceLine(current.handle);
+    state.earlyWithdrawalLine = null;
+    if (!view) return;
+    const handle = series.createPriceLine({ price: view.price, color: view.color,
+      lineWidth: 2, lineStyle: 2, axisLabelVisible: true, title: view.chartTitle });
+    state.earlyWithdrawalLine = { series, id: view.id, price: view.price, handle };
+  }
+  function earlySourceFresh(view) {
+    const through = view?.trackingClosedAt ?? view?.sourceClosedAt;
+    const age = Date.now() - through;
+    return Number.isSafeInteger(through) && age >= 0 && age <= 90000;
+  }
   function analysisSettings(overrides = {}) {
     return {
       ...state.settings,
@@ -625,6 +655,7 @@
       }
     }
     renderZones();
+    renderEarlyWithdrawal(earlyPanel?.inspect());
     state.redrawFlow?.();
     if (!state.chartFitted) {
       applyChartRange();
@@ -1341,6 +1372,7 @@
     state.chart = state.candleSeries = state.ema20Series = state.ema50Series = state.vwapSeries = null;
     state.bbSeries=[];
     state.priceLines = [];
+    state.earlyWithdrawalLine = null;
     state.zoneSeries = [];
     state.reversalContext=null;state.reversalCanvas=null;
     state.chartSize = { width: 0, height: 0 };
@@ -1348,7 +1380,12 @@
   }
 
   function startClock() {
-    const tick = () => { $('clock').textContent = `${new Date().toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false })} JST`; };
+    const tick = () => { $('clock').textContent = `${new Date().toLocaleTimeString('ja-JP', { timeZone: 'Asia/Tokyo', hour12: false })} JST`;
+      const panel = earlyPanel?.inspect();
+      const view = panel?.result;
+      if (view?.ready && view.status === 'CURRENT_RECONSTRUCTION' && !earlySourceFresh(view)) renderEarlyContext(panel);
+      else if (state.earlyWithdrawalLine) renderEarlyWithdrawal(panel);
+    };
     tick(); setInterval(tick, 1000);
   }
 
