@@ -20,35 +20,22 @@
   <a href="./">← アナライザーへ戻る</a>
   <h1>Gold・BTC・ドル円を、MT5上で分析</h1>
   <p>Windows版MT5向けのカスタムインジケーターです。装着した銘柄の確定足から計算し、XMなどの業者が配信するFX・貴金属・暗号資産・指数などのCFDに使えます。コンパイル済みのex5を同梱しています。</p>
-  <section id="home-wave-preview" aria-label="家用MT5のBULL／BEAR追跡">
-    <h2>家用MT5のBULL／BEAR追跡</h2>
-    <p><strong>1.0.0-home.10-preview.1</strong> は、GOLD・BTCUSDなど、装着した銘柄のBULL／BEARを表示します。M1では追跡中のA/Sの撤退ライン、上位足では初動サインの説明で追跡状態と対応EXITを確認できます。</p>
-    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.10-preview.1.zip" download>家用MT5をダウンロード（ZIP）</a>
-    <ol>
-      <li>ZIPを展開し、<code>MultiAnalyzerHomeWavePreview.ex5</code> を取り出します。</li>
-      <li>MT5のデータフォルダで <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.10-preview.1/</code> にコピーします。</li>
-      <li>ナビゲータの「指標」を更新し、入力設定を保存したうえで既存版から差し替えます。チャートの「初動」をONにすると、BULL／BEARを表示します。</li>
-    </ol>
-    <p>XMのGOLD・BTCUSDのM5チャートで装着、接続、AI保存の6時間足を確認しました。予測性能は引き続き検証中です。本人宛てメールを使う場合は別途中継設定が必要です。</p>
-    <details><summary>ZIPのSHA-256</summary><code class="digest">d31e77a31c5864b78bb9d0e02f062f74f070dc86ec3934f23a256de67e1b71a8</code></details>
-  </section>
-
-  <section id="home" aria-label="BULL BEAR対応の家用版">
-    <h2>家用 home.9 <small>BULL / BEAR 対応</small></h2>
-    <p><strong>1.0.0-home.9</strong> は、保持方向の計算起点を固定し、再起動後も状態を引き継ぐ版です。従来のTURN表示は「保持方向 上／下」へ変更し、初回の方向確立を切替サインから除きました。BULL/BEAR・P・EXITの条件は変更していません。</p>
-    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.9.zip" download>家用 home.9をダウンロード（ZIP）</a>
-    <p><small>Windows用MT5 / コンパイル済みex5・ソース・日本語説明 / 510,026 bytes</small></p>
-    <h3>別のPCへの導入</h3>
+  <section id="home" aria-label="独立BULL BEAR判定の家用版">
+    <h2>家用 home.11-preview.1 <small>独立 B / A / S 判定</small></h2>
+    <p><strong>1.0.0-home.11-preview.1</strong> は、初報・続報を同じ基準で判定します。最初からA/S、新しい条件でBの後にA、EXIT後のB/Aを表示できます。過去のサインのランク・価格・境界は保持します。</p>
+    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.11-preview.1.zip" download>家用 home.11-preview.1をダウンロード（ZIP）</a>
+    <p><small>Windows用MT5 / コンパイル済みex5・ソース・日本語説明 / 545,579 bytes</small></p>
+    <p>EMA13奪回・レンジ突破に加え、雲の方向転換後と既存OB/FVG等からの反応を評価。M1/M5/M15/H1/H4の帯を区別し、反対帯と進行先の余地をA/S判定へ反映します。</p>
+    <h3>導入</h3>
     <ol>
       <li>ZIPを展開し、<code>MultiAnalyzerGoldHome.ex5</code> を取り出します。</li>
-      <li>MT5の「ファイル → データフォルダを開く」から、<code>MQL5 → Indicators → MultiAnalyzerGold → Home → 1.0.0-home.9</code> フォルダを作り、ex5をコピーします。</li>
-      <li>ナビゲータの「インディケータ」を右クリックして「更新」し、<code>MultiAnalyzerGoldHome</code> を使用するチャートへ装着します。既存版は外し、同じチャートに重ねて入れません。旧ファイルと入力設定は残せます。</li>
-      <li>「情報 ON」で <code>1.0.0-home.9</code> を確認し、通常はOFFへ戻します。通常は6ボタン。BB・リボン・前日VP・初動通知などは「表示設定」で開きます。</li>
+      <li>MT5のデータフォルダ内 <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.11-preview.1</code> へコピーします。</li>
+      <li>ナビゲータを更新し、古いMulti-Analyzerを外して新しい版を装着します。同じチャートに重ねて装着しません。</li>
+      <li>「情報 ON」で版を確認し、通常はOFFへ戻します。通常の6ボタンと、M1上の点・ラベルを維持しています。</li>
     </ol>
-    <p>BULL/BEARの判定元は確定M1、保持方向は表示中の時間足です。保持方向は初動や反転エントリーを意味しません。計算状態と装着後の初回描画時刻をローカル保存し、AI保存の <code>heldDirection</code> へ出力します。過去の初回描画時刻は推定しません。履歴改訂・復元不能時は原記録を保持して新規切替を保留します。</p>
-    <p>説明は「情報」ひとつにまとめて初期OFF。初動の点とBULL/BEARは情報OFFでも表示されます。端末内の初動通知は初期A/Sのみです。<strong>本人宛てメールと、通知後の最初のEXITメールには、別途そのPC側の中継設定が必要です。</strong>認証情報や保存済みデータは同梱していません。</p>
-    <p><small>ランク・保持方向の予測精度を保証する修正ではありません。仕様は <code>README_HOME_JA.txt</code>・<code>HELD_DIRECTION_SPEC.md</code>、初回EXITの条件は <code>FIRST_EXIT_SPEC.md</code> を参照してください。</small></p>
-    <details><summary>検証範囲・SHA256</summary><p>MetaEditor 0エラー・0警告。ZIP内manifestの全ファイルハッシュを照合しています。</p><code class="digest">99e08689f9db67f74d59cfaddab87b8e5bdf02fefeaa514deb28a9eb215255c2</code></details>
+    <p>P・既存EXIT・保持方向・解消帯履歴は維持。端末内通知は初期A/S。外部メール中継は含めず、新形式の対応確認が必要です。旧版の台帳と過去の観測は残します。</p>
+    <p><small>新条件の将来の予測精度と、各銘柄の実チャート装着は未確認です。仕様は同梱 <code>EARLY_ALERT_SPEC.md</code> を参照してください。</small></p>
+    <details><summary>検証範囲・SHA256</summary><p>MetaEditor 0エラー・0警告。ZIP内manifestの全ファイルハッシュを照合済み。</p><code class="digest">04c6edd5614d8208b093cdf5113a3f3834c588078ad9b8e8fecce4680f96996c</code></details>
   </section>
   <section aria-label="最新版のダウンロード">
     <h2>{{version}} <small>検証版</small></h2>

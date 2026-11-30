@@ -2,8 +2,8 @@
 (function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?require('./early-alert-core.js'):root.MultiAnalyzerEarly,node?require('./strategy-core.js'):root.MultiAnalyzerCore);
  if(node)module.exports=api;else root.MultiAnalyzerEarlyView=api;})(globalThis,function(Early,Core){
  'use strict';
- const VERSION='early-observation-view-v1',KINDS=Object.freeze({1:'INITIAL',2:'UPGRADE',3:'INVALIDATED',4:'OPPOSITE',5:'EXPIRED',6:'GAPPED'}),
-  keys=['source','closed','episode','side','grade','type','reason','price','boundary','reference','atrBefore','bodyATR','closePosition','volumeRatio','spaceR','sweep','structureBreak','m5Aligned','h1Aligned'];
+ const VERSION='early-observation-view-v2',KINDS=Object.freeze({1:'SIGNAL',2:'LEGACY_UPGRADE',3:'INVALIDATED',4:'OPPOSITE',5:'EXPIRED',6:'GAPPED',7:'DIRECTIONAL_EXIT'}),
+  keys=['source','closed','episode','side','grade','type','reason','price','boundary','reference','atrBefore','bodyATR','closePosition','volumeRatio','spaceR','sweep','structureBreak','m5Aligned','h1Aligned','cloudContext','cloudChanged','zoneContext','zoneFormed','zoneSeconds','zoneLow','zoneHigh','opposingZone','localSpaceR'];
  function checked(list,seconds,now,basis){
   if(!Array.isArray(list))throw Error('EARLY_FRAME_REQUIRED');const result=[];let last=0;
   for(const b of list){if(!Number.isSafeInteger(b.time)||b.time<=0||b.time<=last||b.time%60000!==0)throw Error('EARLY_BAR_ORDER');last=b.time;
@@ -15,9 +15,9 @@
   }return result;
  }
  function rows(c){
-  const close=c.map(b=>b.close),e5=Core.ema(close,5),e13=Core.ema(close,13),e21=Core.ema(close,21),atr=Core.atr(c,14);let sum=0,zero=0;
+  const close=c.map(b=>b.close),e5=Core.ema(close,5),e13=Core.ema(close,13),e21=Core.ema(close,21),e144=Core.ema(close,144),atr=Core.atr(c,14);let sum=0,zero=0;
   return c.map((b,i)=>{if(i){sum+=c[i-1].tick_volume;if(!c[i-1].tick_volume)zero++;}if(i>21){sum-=c[i-22].tick_volume;if(!c[i-22].tick_volume)zero--;}
-   return {ready:i>=143&&atr[i]>0,e5:e5[i]??Early.empty,e13:e13[i]??Early.empty,e21:e21[i]??Early.empty,atr:atr[i]||0,
+   return {ready:i>=143&&atr[i]>0,e5:e5[i]??Early.empty,e13:e13[i]??Early.empty,e21:e21[i]??Early.empty,atr:atr[i]||0,ribbon:i>=143?(e5[i]>e144[i]?1:e5[i]<e144[i]?-1:0):0,exitLong:i>=143&&c[i-2].close>=e13[i-2]&&c[i-1].close<e13[i-1]&&b.close<e13[i],exitShort:i>=143&&c[i-2].close<=e13[i-2]&&c[i-1].close>e13[i-1]&&b.close>e13[i],
     volumeRatio:i>=21&&zero===0&&b.tick_volume>0&&sum>0?b.tick_volume/(sum/21):-1};});
  }
  function eventId(e){return `${e.episode}:${e.closed}:${e.side}:${e.type}`;}
@@ -33,7 +33,7 @@
   }
   return {status:'HELD',through:through*1000,windowComplete:through===deadline};
  }
- // Match the tracking chart's single A/S wave. An opposite C/B cannot replace it.
+ // Track independent A/S decisions, including further decisions before and after EXIT.
  function directionalExit(side,c,r,i){
   if(i<2||!r[i]?.ready)return false;
   return side>0
@@ -41,34 +41,19 @@
    :c[i-2].close<=r[i-2].e13&&c[i-1].close>r[i-1].e13&&c[i].close>r[i].e13;
  }
  function waveTracking(events,c,r){
-  let index=0,active=null,lastEnd=null,lastEpisode=0,lastSide=0,rearmAfter=0;
+  let index=0,lastEnd=null;const active=[];
+  const end=(offer,reason,closed,bar,known)=>{lastEnd={offer,reason,confirmedAt:known?closed*1000:null,checkedThrough:closed*1000,close:known?bar.close:null};};
   for(const [i,bar] of c.entries()){
-   const closed=bar.time+60;
-   const gap=i>0&&bar.time!==c[i-1].time+60;
-   const known=!gap&&r[i]?.ready&&bar.tick_volume>0;
-   if(active){
-    const exit=known&&directionalExit(active.side,c,r,i),breach=known&&active.side*(bar.close-active.boundary)<0;
-    if(!known||exit||breach){
-     const reason=!known?(gap?'M1_GAP':'M1_UNAVAILABLE'):exit&&breach?'EXIT_AND_BOUNDARY':exit?'DIRECTIONAL_EXIT':'ORIGINAL_BOUNDARY';
-     lastEnd={offer:active,reason,confirmedAt:known?closed*1000:null,
-      checkedThrough:(known?closed:c[i-1].time+60)*1000,close:known?bar.close:null};
-     active=null;
-     rearmAfter=closed;
-    }
+   const closed=bar.time+60,gap=i>0&&bar.time!==c[i-1].time+60,known=!gap&&r[i]?.ready&&bar.tick_volume>0;
+   for(let j=active.length-1;j>=0;j--){const e=active[j],exit=known&&directionalExit(e.side,c,r,i),breach=known&&e.side*(bar.close-e.boundary)<0;
+    if(!known||exit||breach||closed-e.closed>3600){end(e,!known?(gap?'M1_GAP':'M1_UNAVAILABLE'):exit&&breach?'EXIT_AND_BOUNDARY':exit?'DIRECTIONAL_EXIT':breach?'ORIGINAL_BOUNDARY':'EXPIRED',known?closed:c[Math.max(0,i-1)].time+60,bar,known);active.splice(j,1);}
    }
-   if(!known)rearmAfter=closed;
-   while(index<events.length&&events[index].closed<=closed){
-    const e=events[index++];
-    if((e.type!==1&&e.type!==2)||e.grade<2||e.episode<=0||e.episode>e.closed||
-       (e.side!==1&&e.side!==-1)||(e.episode===lastEpisode&&e.side===lastSide))continue;
-    lastEpisode=e.episode;
-    lastSide=e.side;
-    if(!known||active||e.closed!==closed||e.source!==bar.time||e.episode<=rearmAfter||
-       e.side*(bar.close-e.boundary)<=0||directionalExit(e.side,c,r,i))continue;
-    active=e;
+   while(index<events.length&&events[index].closed<=closed){const e=events[index++];
+    if(e.type>=3){for(let j=active.length-1;j>=0;j--)if(active[j].episode===e.episode&&active[j].side===e.side){end(active[j],({3:'ORIGINAL_BOUNDARY',4:'OPPOSITE',5:'EXPIRED',6:'M1_GAP',7:'DIRECTIONAL_EXIT'})[e.type],closed,bar,known);active.splice(j,1);}continue;}
+    if(e.type!==1||e.grade<2||!known||e.closed!==closed||e.source!==bar.time||e.episode!==closed||e.side*(bar.close-e.boundary)<=0||directionalExit(e.side,c,r,i))continue;
+    active.push(e);
    }
-  }
-  return {active,lastEnd};
+  }return {active:active.at(-1)??null,lastEnd};
  }
  function activeWave(events,c,r){
   return waveTracking(events,c,r).active;
@@ -104,20 +89,20 @@
    if(hit)return {...base,status:'FOUND',asId:as.id,asConfirmedAt:as.confirmedAt,sourceTime:c[j].time*1000,confirmedAt:(c[j].time+60)*1000,price:c[j].close};
   }return {...base,status:'NOT_YET',checkedThrough:(c.at(-1).time+60)*1000};
  }
- function compute({m1,m5,h1,point,now=Date.now(),volumeBasis,sourceKey,archived=false,offline=false,trackingFinality=null}){
+ function compute({m1,m5,h1,m15=[],h4=[],point,now=Date.now(),volumeBasis,sourceKey,archived=false,offline=false,trackingFinality=null}){
   if(!Early||!Core)throw Error('EARLY_ENGINE_UNAVAILABLE');
   const base={version:VERSION,formula:Early.VERSION,sourceKey,volumeBasis,generatedAt:now,notificationAdopted:false,realDelivery:false,events:[],episodes:[],ready:false};
   if(!['BROKER_TICK_ACTIVITY','EXCHANGE_VOLUME'].includes(volumeBasis))return {...base,status:'VOLUME_BASIS_REQUIRED'};
   if(!(typeof sourceKey==='string'&&sourceKey.length>0))return {...base,status:'SOURCE_REQUIRED'};
   if(!(Number.isFinite(point)&&point>0))return {...base,status:'POINT_REQUIRED'};
   if(!(Number.isSafeInteger(now)&&now>0))throw Error('EARLY_CLOCK_REQUIRED');
-  const c=checked(m1,60,now,volumeBasis),a=checked(m5,300,now,volumeBasis),h=checked(h1,3600,now,volumeBasis);
+  const c=checked(m1,60,now,volumeBasis),a=checked(m5,300,now,volumeBasis),h=checked(h1,3600,now,volumeBasis),q=checked(m15,900,now,volumeBasis),f=checked(h4,14400,now,volumeBasis);
   if(c.length<144)return {...base,status:'M1_HISTORY_INSUFFICIENT',m1Bars:c.length};
   const cutoff=(c.at(-1).time+60)*1000;
   if(!archived&&!offline&&now-cutoff>90000)return {...base,status:'M1_STALE',sourceClosedAt:cutoff};
   const tracking=trackingFinality&&!archived&&!offline?c.filter(bar=>
    (bar.time+60)*1000<=trackingFinality.sessionStartedAt||trackingFinality.m1.has(bar.time*1000)):c;
-  const sourceRows=rows(c),native=Early.analyze(c,sourceRows,Early.contexts(a,rows(a),300),Early.contexts(h,rows(h),3600),point),
+  const sourceRows=rows(c),native=Early.analyze(c,sourceRows,Early.contexts(a,rows(a),300),Early.contexts(h,rows(h),3600),point,Early.zones([[c,60,'M1'],[a,300,'M5'],[q,900,'M15'],[h,3600,'H1'],[f,14400,'H4']])),
    events=native.map(e=>({...Object.fromEntries(keys.map(k=>[k,e[k]])),id:eventId(e),kind:KINDS[e.type],sideName:e.side>0?'BULL':'BEAR',rank:['C','B','A','S'][e.grade],
     inputPoint:point,formulaVersion:Early.VERSION,formulaSources:Early.SOURCE_HASHES,
     sourceTime:e.source*1000,confirmedAt:e.closed*1000,episodeTime:e.episode*1000,rawBoundary:e.boundary,sourceKey,volumeBasis,
@@ -138,7 +123,7 @@
   }
   const {active,lastEnd}=waveTracking(events,tracking,trackingRows);
   return {...base,status:archived?'ARCHIVED_RECONSTRUCTION':offline?'OFFLINE_RECONSTRUCTION':'CURRENT_RECONSTRUCTION',ready:true,sourceClosedAt:cutoff,trackingClosedAt,m1Bars:c.length,
-   m5Bars:a.length,h1Bars:h.length,m5Available:a.length>=144,h1Available:h.length>=144,events,episodes,latest:episodes.at(-1)??null,
+   m5Bars:a.length,h1Bars:h.length,m15Bars:q.length,h4Bars:f.length,m15Available:q.length>=60,h4Available:f.length>=60,m5Available:a.length>=144,h1Available:h.length>=144,events,episodes,latest:episodes.at(-1)??null,
    activeWithdrawal:active,lastWithdrawalEnd:lastEnd,trackingConfirmedClose,
    limitations:'Same formula is not equal signals across XM and Bybit. Rank is not a probability. Historical reconstruction is not actual observation or notification.'};
  }
@@ -167,7 +152,7 @@
  function trackingLabel(e){
   if(e.boundaryPath?.status==='M1_GAP'&&(e.active||e.ending?.kind==='GAPPED'))return 'M1空白のため追跡を保留';
   if(e.active)return '初動を追跡中';
-  return ({INVALIDATED:'元境界の通過で追跡終了',OPPOSITE:'反対初動で追跡終了',EXPIRED:'期限で追跡終了',GAPPED:'M1空白で追跡終了'})[e.ending?.kind]||'初動の追跡終了';
+  return ({INVALIDATED:'元境界の通過で追跡終了',OPPOSITE:'反対初動で追跡終了',EXPIRED:'期限で追跡終了',GAPPED:'M1空白で追跡終了',DIRECTIONAL_EXIT:'方向別M1 EXITで追跡終了'})[e.ending?.kind]||'初動の追跡終了';
  }
  function episodeForOffer(result,offer){
   if(!offer||offer.sourceKey!==result.sourceKey)return null;
@@ -211,7 +196,7 @@
   const endedLabel=endedReceipt?({
    DIRECTIONAL_EXIT:'方向別M1 EXIT',ORIGINAL_BOUNDARY:'M1終値が元の撤退ラインを通過',
    EXIT_AND_BOUNDARY:'方向別M1 EXITと元の撤退条件が同じ足で成立',
-   M1_GAP:'確定M1に空白',M1_UNAVAILABLE:'確定M1の追跡条件を確認できず',
+   OPPOSITE:'反対サイン',EXPIRED:'60分経過',M1_GAP:'確定M1に空白',M1_UNAVAILABLE:'確定M1の追跡条件を確認できず',
   })[lastEnd.reason]:null;
   const endedStatus=endedLabel?(lastEnd.confirmedAt?
    endedLabel+' '+at(lastEnd.confirmedAt)+' / 確定終値 '+formatPrice(lastEnd.close):
@@ -226,15 +211,16 @@
     if(!levels)return '';
     const p=levels.pivot;
     return '判定時の値幅（費用前） 撤退まで '+price(levels.risk)+
-     (p?' / M5・H1の最寄り判定ピボット '+price(p.level)+'（'+price(p.distance)+' / '+esc(p.ratio.toFixed(2))+'R）':
-      ' / M5・H1の判定ピボット 未確認');
+     (p?' / M5以上の帯・ピボットの最寄り障害 '+price(p.level)+'（'+price(p.distance)+' / '+esc(p.ratio.toFixed(2))+'R）':
+      ' / M5以上の障害 未確認');
    };
    const decisionText=(offer,observed)=>{
     if(!offer||!['A','S'].includes(offer.rank))return '';
     const status=v=>v===true?'一致':v===false?'一致未確認':'未記録';
-    const trigger=offer.reason===1?'EMA13奪回＋直前3本突破':offer.reason===2?'8本レンジ突破＋変位':'未記録';
-    const triggerText=offer.type===1?'初動条件 '+trigger:offer.type===2?
-     'ランク昇格 / この足の新トリガーは未確認'+(trigger==='未記録'?'':'（記録理由 '+trigger+'・元初動から継承の場合あり）'):'';
+    const trigger=({1:'EMA13奪回＋直前3本突破',2:'8本レンジ突破＋変位',3:'雲転換後の順方向確認',4:'既存の帯からの反応＋直前足突破'})[offer.reason]||'未記録';
+    const triggerText='発生条件 '+trigger+' / 判定ごとにB・A・Sを評価'+
+     (offer.zoneContext?' / 帯 '+offer.zoneSeconds/60+'分足 '+formatPrice(offer.zoneLow)+'〜'+formatPrice(offer.zoneHigh):'')+
+     (offer.opposingZone?' / 反対帯内':'');
     return ['方向条件（'+(observed?'Web観測':'再構築')+'） M5 '+status(offer.m5Aligned)+' / H1 '+status(offer.h1Aligned),
      levelsText(offer),triggerText].filter(Boolean).join('<br>');
    };
@@ -242,7 +228,7 @@
    boundaryText=p=>p?.status==='BROKEN'?'M1終値が通過 '+at(p.through)+' / '+formatPrice(p.price):
     p?.status==='HELD'?at(p.through)+' までM1終値は未通過'+(p.windowComplete?'（初動から60分）':''):
     p?.status==='M1_GAP'?at(p.through)+' までM1終値は未通過・以降は足の空白で不明':'照合できるM1経過なし',
-   exitText=x=>x?.status==='FOUND'?'再構築 '+at(x.confirmedAt)+' / '+formatPrice(x.price):({AS_NOT_REACHED:'A/S未到達・対象なし',NOT_YET:'まだ出ていません',M1_GAP:'M1空白のため未確認',AS_SOURCE_UNAVAILABLE:'A/S時点の履歴不足',FLOW_UNAVAILABLE:'M1計算不足'})[x?.status]||'未確認',
+   exitText=x=>x?.status==='FOUND'?'再構築 '+at(x.confirmedAt)+' / '+formatPrice(x.price):({AS_NOT_REACHED:'B/C判定・対象なし',NOT_YET:'まだ出ていません',M1_GAP:'M1空白のため未確認',AS_SOURCE_UNAVAILABLE:'A/S時点の履歴不足',FLOW_UNAVAILABLE:'M1計算不足'})[x?.status]||'未確認',
    firstByEpisode=new Map();
   const asReceipts=receipts.filter(({event})=>(event.type===1||event.type===2)&&['A','S'].includes(event.rank));
   for(const r of asReceipts.sort((a,b)=>a.event.confirmedAt-b.event.confirmedAt||a.firstObservedAt-b.firstObservedAt)){
@@ -257,7 +243,7 @@
    const savedDecision=decisionText(a,true);
    const sameAsActive=withdrawal?.id===a.id;
    const observationTitle=sameAsActive?'<strong>このA/Sの観測・追跡</strong>':
-    '<strong>Webで観測した直近の波の最初のA/S '+esc(a.sideName+' '+a.rank)+'</strong> '+price(a.price)+' / '+esc(at(a.confirmedAt));
+    '<strong>Webで観測した直近のA/S判定 '+esc(a.sideName+' '+a.rank)+'</strong> '+price(a.price)+' / '+esc(at(a.confirmedAt));
    observedHtml='<p class="early-observation">'+observationTitle+
     '<br>初回観測 '+esc(at(latestAS.firstObservedAt))+(sameAsActive?'':' / 元の否定境界 '+price(a.boundary))+
     ((!e||withdrawal?.id!==a.id)&&savedDecision?'<br>'+savedDecision:'')+
@@ -302,7 +288,7 @@
    }
    const withdrawalLines=observedActive?[
     '<strong>'+esc(withdrawal.title)+'</strong> M1終値が '+price(withdrawal.price)+esc(withdrawal.operator),
-    '初回A/S確定 '+price(observedActive.price)+' / '+esc(at(observedActive.confirmedAt)),
+    'このA/Sの確定 '+price(observedActive.price)+' / '+esc(at(observedActive.confirmedAt)),
     trackedDistance,
     activeDecision,
    ]:[activeDecision];
@@ -312,7 +298,7 @@
    '<dl class="early-fields"><div><dt>初回 '+esc(rank)+'</dt><dd>'+price(initialPrice)+'</dd></div><div><dt>元の否定境界</dt><dd>'+price(boundary)+'</dd></div></dl>'+
    '<p>元境界（再構築） '+esc(boundaryText(boundary===e.boundary?e.boundaryPath:null))+'</p>'+
    '<p>初動確定 '+esc(at(original?.confirmedAt??e.confirmedAt))+'</p>'+
-   (upgrade?'<p>昇格 '+esc(upgrade.rank)+' '+price(upgrade.price)+' / '+esc(at(upgrade.confirmedAt))+'（初動から'+esc(lag)+'分）</p>':'<p>初動後のランク昇格なし</p>')+
+   '<p>各サインは独立判定。初報・続報とも同じB・A・S基準です。</p>'+
    '<p class="early-observation">'+esc(receipt?'初回観測 '+at(receipt.firstObservedAt)+'・元記録を保持'+(receipt.providerFinality?.policy==='ws-source-confirm-v1'?'（確定配信を受信）':'（確定配信の証拠なし）'):confirmationPending?'確定配信待ち・初回観測は未記録':'初回観測は未記録・過去足から再構築')+'</p>'+
    '<p class="early-first-exit"><strong>A/S後の最初のM1 EXIT</strong><br>'+(e.firstAS?'最初の'+esc(e.firstAS.rank)+' '+esc(at(e.firstAS.confirmedAt))+'<br>':'')+esc(exitText(x))+'</p>'+
    otherCandidate+observedHtml+(previous.length?'<details class="early-history" data-early-detail="history"><summary>直近のA/Sと最初のEXIT（再構築）</summary>'+previous.map(v=>'<p>'+esc(v.side+' '+v.firstAS.rank)+' '+price(v.firstAS.price)+' / '+esc(at(v.firstAS.confirmedAt))+

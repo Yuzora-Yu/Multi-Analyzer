@@ -1,17 +1,19 @@
 {
-  "version": "1.0.0-home.10-preview.1",
-  "baseVersion": "1.0.0-home.9",
-  "mqlVersion": "1.161",
+  "version": "1.0.0-home.11-preview.1",
+  "baseVersion": "1.1.0-preview.15",
+  "mqlVersion": "1.162",
   "channel": "home-preview",
-  "file": "MultiAnalyzerGoldHome-1.0.0-home.10-preview.1.zip",
-  "bytes": 522924,
-  "sha256": "d31e77a31c5864b78bb9d0e02f062f74f070dc86ec3934f23a256de67e1b71a8",
-  "compiledSha256": "659e43b59ccd481f632a81f2ec1c075716b761a20a34a5d37571881640e27200",
+  "file": "MultiAnalyzerGoldHome-1.0.0-home.11-preview.1.zip",
+  "bytes": 545579,
+  "sha256": "04c6edd5614d8208b093cdf5113a3f3834c588078ad9b8e8fecce4680f96996c",
+  "compiledSha256": "c3784425d591379c0559bf20353d7b16757c490f5842be4fba2c523c11ec9763",
   "compiler": {
     "errors": 0,
     "warnings": 0
   },
-  "runtimeVerification": "2026-11-23 JST: XM GOLD/BTCUSD M5で同じ初動追跡ソースの版を装着し、接続・AI保存6足を確認。GOLDは専用収録版、BTCUSDは同梱EX5。予測性能は検証中",
+  "signalSpec": "early-v2",
+  "localAlerts": "Independent A/S by default; B/C preserved in AI export",
+  "runtimeVerification": "Compiled and regression tested; live chart attachment and future predictive accuracy not verified",
   "emailBridgeIncluded": false,
   "automaticTrading": false
 }

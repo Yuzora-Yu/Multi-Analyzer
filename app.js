@@ -330,7 +330,7 @@
   async function loadEarlyContext(loadId){
     if(!earlyPanel)return;
     await earlyPanel.load({asset:state.instrumentId,archived:INITIAL_PARAMS.has('snapshot'),offline:state.offlineCsv,
-      m1:state.tf==='1m'?state.data.exec:[],m5:state.tf==='5m'?state.data.exec:[],h1:state.data.h1});
+      m1:state.tf==='1m'?state.data.exec:[],m5:state.tf==='5m'?state.data.exec:[],h1:state.data.h1,m15:state.data.m15||[],h4:state.data.h4||[]});
     if(loadId===state.loadId)renderEarlyContext();
   }
 
@@ -444,7 +444,7 @@
       state.ws = ws;
       ws.onopen = () => {
         if (state.ws !== ws) return;
-        ws.send(JSON.stringify({op:'subscribe',args:[...new Set([currentTf().minutes===1440?'D':String(currentTf().minutes),'1','5','60'])].map(tf=>'kline.'+tf+'.'+cfg.symbol)}));
+        ws.send(JSON.stringify({op:'subscribe',args:[...new Set([currentTf().minutes===1440?'D':String(currentTf().minutes),'1','5','15','60','240'])].map(tf=>'kline.'+tf+'.'+cfg.symbol)}));
         setConnection('live', '価格ライブ・判定は確定足');
         clearInterval(state.pollTimer);
       };

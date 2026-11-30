@@ -1,6 +1,8 @@
 // Home-only M1 acquisition, chart presentation and local alert receipts.
-MqlRates earlyM1[],earlyM5[],earlyH1[];
+MqlRates earlyM1[],earlyM5[],earlyM15[],earlyH1[],earlyH4[];
 MAEarlyEvent earlyEvents[];
+#include "MAEarlyWaveView.mqh"
+MAEarlyWaveLabel earlyWaveLabels[];
 bool earlyReady=false,earlyDirty=true,earlyStoreOK=false;
 datetime earlyProcessed=0,earlyBaseline=0;
 int earlyLease=INVALID_HANDLE,earlyCopied=0;
@@ -22,7 +24,7 @@ string EarlyHash(const string s) {
  uint h=2166136261;for(int i=0;i<StringLen(s);i++) h=(h^(uint)StringGetCharacter(s,i))*16777619;return StringFormat("%08X",h);
 }
 string EarlyEventJson(const MAEarlyEvent &e) {
- return "{\"id\":\""+EarlyID(e)+"\",\"episodeConfirmedServerTime\":"+IntegerToString((long)e.episode)+",\"sourceServerTime\":"+IntegerToString((long)e.source)+",\"confirmedServerTime\":"+IntegerToString((long)e.closed)+",\"side\":\""+(e.side>0?"BULL":"BEAR")+"\",\"rank\":\""+MAEarlyGradeName(e.grade)+"\",\"event\":\""+MAEarlyTypeName(e.type)+"\",\"price\":"+JNumber(e.price)+",\"withdrawalClose\":"+JNumber(e.boundary)+",\"reference\":"+JNumber(e.reference)+",\"trigger\":\""+(e.reason==1?"EMA13_RECLAIM_LOCAL_BREAK":"RANGE_IMPULSE")+"\",\"atrBefore\":"+JNumber(e.atrBefore)+",\"bodyATR\":"+JNumber(e.bodyATR)+",\"directionalClosePosition\":"+JNumber(e.closePosition)+",\"activityRatio\":"+(e.volumeRatio>=0?JNumber(e.volumeRatio):"null")+",\"sweepContext\":"+JBool(e.sweep)+",\"confirmedStructure\":"+JBool(e.structureBreak)+",\"m5Aligned\":"+JBool(e.m5Aligned)+",\"h1Aligned\":"+JBool(e.h1Aligned)+",\"obstacleSpaceR\":"+(e.spaceR>=0?JNumber(e.spaceR):"null")+"}";
+ return "{\"id\":\""+EarlyID(e)+"\",\"episodeConfirmedServerTime\":"+IntegerToString((long)e.episode)+",\"sourceServerTime\":"+IntegerToString((long)e.source)+",\"confirmedServerTime\":"+IntegerToString((long)e.closed)+",\"side\":\""+(e.side>0?"BULL":"BEAR")+"\",\"rank\":\""+MAEarlyGradeName(e.grade)+"\",\"event\":\""+MAEarlyTypeName(e.type)+"\",\"price\":"+JNumber(e.price)+",\"withdrawalClose\":"+JNumber(e.boundary)+",\"reference\":"+JNumber(e.reference)+",\"trigger\":\""+MAEarlyReasonName(e.reason)+"\",\"atrBefore\":"+JNumber(e.atrBefore)+",\"bodyATR\":"+JNumber(e.bodyATR)+",\"directionalClosePosition\":"+JNumber(e.closePosition)+",\"activityRatio\":"+(e.volumeRatio>=0?JNumber(e.volumeRatio):"null")+",\"sweepContext\":"+JBool(e.sweep)+",\"confirmedStructure\":"+JBool(e.structureBreak)+",\"m5Aligned\":"+JBool(e.m5Aligned)+",\"h1Aligned\":"+JBool(e.h1Aligned)+",\"obstacleSpaceR\":"+(e.spaceR>=0?JNumber(e.spaceR):"null")+",\"localObstacleSpaceR\":"+(e.localSpaceR>=0?JNumber(e.localSpaceR):"null")+",\"cloudContext\":"+JBool(e.cloudContext)+",\"cloudChangedServerTime\":"+IntegerToString((long)e.cloudChanged)+",\"zoneContext\":"+JBool(e.zoneContext)+",\"zoneFormedServerTime\":"+IntegerToString((long)e.zoneFormed)+",\"zoneSeconds\":"+IntegerToString(e.zoneSeconds)+",\"zoneLow\":"+JNumber(e.zoneLow)+",\"zoneHigh\":"+JNumber(e.zoneHigh)+",\"opposingZone\":"+JBool(e.opposingZone)+"}";
 }
 void EarlyReceiptRemember(const string id,const string json) {
  int result=MAObservationRemember(id,json,earlyIDs,earlyReceipts,earlyKnownIDs,earlyKnownHashes);
@@ -48,7 +50,7 @@ bool EarlyPrepareDay() {
 }
 void InitEarly() {
  earlyBaseline=TimeTradeServer();earlyObservationThrough=earlyBaseline;earlyExitObservationThrough=earlyBaseline;earlyProcessed=0;earlyReady=false;earlyDirty=true;
- earlyScope="early-v1|"+MAFileSymbol(_Symbol)+"|M1|"+IntegerToString((int)VolumeBasis)+"|"+IntegerToString(EarlyHistoryBars)+"|"+DoubleToString(_Point,12);
+ earlyScope="early-v2|"+MAFileSymbol(_Symbol)+"|M1|"+IntegerToString((int)VolumeBasis)+"|"+IntegerToString(EarlyHistoryBars)+"|"+DoubleToString(_Point,12);
  earlyLease=FileOpen("MultiAnalyzerGold/EarlyAlerts/"+MAFileSymbol(_Symbol)+"-"+EarlyHash(earlyScope)+".lease",FILE_READ|FILE_WRITE|FILE_BIN);
  EarlyPrepareDay();EarlyExitPrepareDay();RefreshEarlyContinuity(true);
 }
@@ -69,7 +71,7 @@ void RecordEarlyEvents() {
  for(int i=0;i<ArraySize(earlyEvents);i++) {
   MAEarlyEvent e=earlyEvents[i];if(!MAObservationFreshAfter(e.closed,earlyBaseline,earlyObservationThrough,now)) continue;
   string id=EarlyID(e);if(EarlyReceiptExists(id)) continue;
-  bool eligible=MAEarlyCanNotify(e,earlyBaseline,now,EarlyMinimumNoticeRank),reserved=earlyNotify&&eligible;
+  bool eligible=MAEarlyCanNotify(e,earlyBaseline,now,EarlyMinimumNoticeRank)&&MAEarlyNoticeRepresentative(earlyEvents,i),reserved=earlyNotify&&eligible;
   string receipt="{\"event\":"+EarlyEventJson(e)+",\"observedServerTime\":"+IntegerToString((long)now)+",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+(!earlyNotify?"OFF":!eligible?"RANK_AGE_OR_EVENT":"NONE")+"\"}";
   int f=FileOpen(earlyLedger,FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ,0,CP_UTF8);
   if(f==INVALID_HANDLE) {earlyStoreOK=false;return;}
@@ -80,7 +82,7 @@ void RecordEarlyEvents() {
   if(!earlyStoreOK) return;
   if(reserved) {
    string label=(e.side>0?"BULL ":"BEAR ")+MAEarlyGradeName(e.grade);
-   string phase=e.type==1?"初動":e.type==2?"ランク更新":"撤回";
+   string phase=e.type==1?"新規判定":"撤回";
    Alert(_Symbol," M1 ",label," ",phase," | ",DoubleToString(e.price,_Digits)," | ",TimeToString(e.closed,TIME_DATE|TIME_MINUTES)," broker | 判定境界 ",DoubleToString(e.boundary,_Digits));
    if(EarlySound) PlaySound("alert.wav");
   }
@@ -94,48 +96,32 @@ void RefreshEarly(const bool force=false) {
  if(!TerminalInfoInteger(TERMINAL_CONNECTED)||!SymbolInfoTick(_Symbol,t)||t.time>now||now-t.time>120||!SessionOpen(TimeCurrent())) {earlyReady=false;earlyQuality="休場・価格更新待ち";earlyDirty=true;return;}
  datetime closed=iTime(_Symbol,PERIOD_M1,1)+60;if(!force&&earlyReady&&earlyProcessed==closed) return;
  earlyRetryAt=GetTickCount64()+2000;if(earlyBaseline<=0) earlyBaseline=now;
- string note1,note5,noteH;
+ string note1,note5,note15,noteH,note4;
  if(!EarlyRates(PERIOD_M1,EarlyHistoryBars,earlyM1,note1)) {earlyReady=false;earlyQuality=note1;earlyDirty=true;return;}
  MAFlowRow rows[],earlyRows5[],earlyRowsH[];MAEarlyContext c5[],ch[];
  if(!MAFlow(earlyM1,VolumeBasis,rows)) {earlyReady=false;earlyQuality="M1計算待ち";return;}
  bool ready5=EarlyRates(PERIOD_M5,EarlyHistoryBars/5+220,earlyM5,note5),readyH=EarlyRates(PERIOD_H1,EarlyHistoryBars/60+220,earlyH1,noteH);
  if(ready5&&MAFlow(earlyM5,VolumeBasis,earlyRows5)) MAEarlyContexts(earlyM5,earlyRows5,300,c5);
  if(readyH&&MAFlow(earlyH1,VolumeBasis,earlyRowsH)) MAEarlyContexts(earlyH1,earlyRowsH,3600,ch);
- MAEarlyAnalyze(earlyM1,rows,c5,ch,_Point,earlyEvents);
+ MAZone zones[];
+ MAEarlyAddZones(earlyM1,60,"M1",zones);
+ if(ready5) MAEarlyAddZones(earlyM5,300,"M5",zones);
+ if(readyH) MAEarlyAddZones(earlyH1,3600,"H1",zones);
+ bool ready15=EarlyRates(PERIOD_M15,EarlyHistoryBars/15+220,earlyM15,note15),ready4=EarlyRates(PERIOD_H4,EarlyHistoryBars/240+220,earlyH4,note4);
+ if(ready15) MAEarlyAddZones(earlyM15,900,"M15",zones);
+ if(ready4) MAEarlyAddZones(earlyH4,14400,"H4",zones);
+ MAEarlyAnalyze(earlyM1,rows,c5,ch,_Point,earlyEvents,zones);
+ MABuildEarlyWaveView(earlyM1,rows,earlyEvents,earlyWaveLabels);
  earlyReady=true;earlyProcessed=earlyM1[ArraySize(earlyM1)-1].time+60;earlyCopied=ArraySize(earlyM1);
- earlyQuality=note1+" / "+note5+" / "+noteH;earlyDirty=true;RecordEarlyEvents();RecordEarlyExits(rows);RefreshEarlyContinuity(true);
+ earlyQuality=note1+" / "+note5+" / "+note15+" / "+noteH+" / "+note4;earlyDirty=true;RecordEarlyEvents();RecordEarlyExits(rows);RefreshEarlyContinuity(true);
+}
+string EarlyTriggerTip(const int reason) {
+ return "発生条件 "+(reason==1?"EMA13奪回＋直前3本突破":reason==2?"8本レンジ突破＋変位":reason==3?"雲転換後の順方向確認":"既存の帯からの反応＋直前足突破");
 }
 string EarlyTip(const MAEarlyEvent &e) {
- return (e.side>0?"BULL ":"BEAR ")+MAEarlyGradeName(e.grade)+" / M1 "+MAEarlyTypeName(e.type)+"\n判定 "+TimeToString(e.closed,TIME_DATE|TIME_SECONDS)+" broker / "+ChartBasis()+" "+DoubleToString(e.price,_Digits)+"\n元初動 "+TimeToString(e.episode,TIME_DATE|TIME_MINUTES)+" / 元境界 "+DoubleToString(e.boundary,_Digits)+"\n"+(e.reason==1?"EMA13奪回＋直前3本突破":"8本レンジ突破＋変位")+" / 実体 "+DoubleToString(e.bodyATR,2)+" ATR / 活動量 "+(e.volumeRatio>=0?DoubleToString(e.volumeRatio,2)+"倍":"不明")+"\nM5 "+(e.m5Aligned?"一致":"不一致/不明")+" / H1 "+(e.h1Aligned?"一致":"不一致/不明")+" / sweep "+(e.sweep?"あり":"なし")+"\n履歴は現在の確定足からの再構築。実発報はAI保存のobservedReceiptsで区別。ランクは勝率ではない。";
+ return (e.side>0?"BULL ":"BEAR ")+MAEarlyGradeName(e.grade)+" / M1 "+MAEarlyTypeName(e.type)+"\n判定 "+TimeToString(e.closed,TIME_DATE|TIME_SECONDS)+" broker / "+ChartBasis()+" "+DoubleToString(e.price,_Digits)+"\n独立判定 "+TimeToString(e.episode,TIME_DATE|TIME_MINUTES)+" / 判定境界 "+DoubleToString(e.boundary,_Digits)+"\n"+EarlyTriggerTip(e.reason)+" / 実体 "+DoubleToString(e.bodyATR,2)+" ATR / 活動量 "+(e.volumeRatio>=0?DoubleToString(e.volumeRatio,2)+"倍":"不明")+"\nM5 "+(e.m5Aligned?"一致":"不一致/不明")+" / H1 "+(e.h1Aligned?"一致":"不一致/不明")+" / sweep "+(e.sweep?"あり":"なし")+"\n雲転換 "+(e.cloudContext?"あり":"なし")+" / 帯反応 "+(e.zoneContext?IntegerToString(e.zoneSeconds/60)+"分足":"なし")+" / 反対帯内 "+(e.opposingZone?"はい":"いいえ")+"\n履歴は現在の確定足からの再構築。実発報はAI保存のobservedReceiptsで区別。ランクは勝率ではない。";
 }
-string EarlyStatusText() {
- string header="初動 M1: "+(!earlyReady?earlyQuality:"待機 / 通知"+(earlyNotify?MAEarlyGradeName(EarlyMinimumNoticeRank)+"以上":"OFF"));
- for(int i=ArraySize(earlyEvents)-1;i>=0;i--) if(earlyEvents[i].type<=2) {
-  MAEarlyEvent e=earlyEvents[i];header="M1 "+(e.side>0?"BULL ":"BEAR ")+MAEarlyGradeName(e.grade)+" / "+TimeToString(e.closed,TIME_MINUTES)+" broker";
-  MAEarlyEvent last=earlyEvents[ArraySize(earlyEvents)-1];if(last.type>=3) header+=" / "+(last.type==3||last.type==4?"撤回":last.type==5?"期限終了":"空白");
-  header+=" / 通知"+(earlyNotify?MAEarlyGradeName(EarlyMinimumNoticeRank)+"以上":"OFF");if(!earlyReady) header+=" / 更新待ち";break;
- }
- if(!earlyStoreOK) header+=" / 保存待ち・通知保留";
- return header;
-}
-void PaintEarly(const bool force=false) {
- if(!force&&!earlyDirty) return;earlyDirty=false;ObjectsDeleteAll(0,prefix+"early.");ObjectsDeleteAll(0,prefix+"mark.early");
- ObjectSetString(0,prefix+"early",OBJPROP_TOOLTIP,EarlyStatusText()+"\n点・BULL/BEAR表示は情報パネルとは独立。詳細根拠は各点のツールチップ。");
- if(!showEarly) return;
- int shown=0;
- for(int i=ArraySize(earlyEvents)-1;i>=0&&shown<EarlyDisplayCount;i--) {
-  MAEarlyEvent e=earlyEvents[i];if(e.type>2||e.grade<EarlyMinimumDisplayRank) continue;
-  int ending=0;datetime endedAt=0;
-  for(int j=i+1;j<ArraySize(earlyEvents);j++) if(earlyEvents[j].episode==e.episode&&earlyEvents[j].type>=3) {ending=earlyEvents[j].type;endedAt=earlyEvents[j].closed;break;}
-  string text=(e.side>0?"BULL ":"BEAR ")+MAEarlyGradeName(e.grade)+(e.type==2?" ↑":"")+(ending==3||ending==4?" ×":"");
-  color col=ending==3||ending==4?(LightChart()?C'100,116,139':clrSilver):e.side>0?(LightChart()?C'0,115,65':clrLimeGreen):(LightChart()?C'175,40,60':clrTomato);
-  double pad=MathMax(_Point*3,e.atrBefore*.35);int k=iBarShift(_Symbol,PERIOD_M1,e.source,true);
-  double marker=e.price;if(k>=0) marker=e.side>0?iLow(_Symbol,PERIOD_M1,k)-pad:iHigh(_Symbol,PERIOD_M1,k)+pad;
-  string tip=EarlyTip(e)+(ending>=3?"\n現在の経過 "+MAEarlyTypeName(ending)+" / "+TimeToString(endedAt,TIME_DATE|TIME_MINUTES)+" broker（元の判定は保持）":"");
-  string id=prefix+"early.dot"+IntegerToString(i);ObjectCreate(0,id,OBJ_ARROW,0,e.closed,marker);ObjectSetInteger(0,id,OBJPROP_ARROWCODE,e.type==1?159:108);ObjectSetInteger(0,id,OBJPROP_COLOR,col);ObjectSetInteger(0,id,OBJPROP_WIDTH,e.type==1?3:1);ObjectSetInteger(0,id,OBJPROP_SELECTABLE,false);ObjectSetString(0,id,OBJPROP_TOOLTIP,tip);
-  SignalText("early"+IntegerToString(i),e.closed,marker,text,col,tip);shown++;
- }
-}
+#include "MAEarlyWavePaint.mqh"
 void EarlyNotificationTest() {
  Alert(_Symbol," 初動アラート動作テスト / 相場サインではありません / ",TimeToString(TimeTradeServer(),TIME_SECONDS));
  if(EarlySound) PlaySound("alert.wav");
@@ -146,9 +132,9 @@ void ExportEarlyCandles(const int file,const MqlRates &c[]) {
  }FileWriteString(file,"]");
 }
 void ExportEarly(const int file) {
- FileWriteString(file,"{\"spec\":\"early-v1\",\"available\":"+JBool(earlyReady)+",\"sourceFrame\":\"M1\",\"sourceSeconds\":60,\"reconstructedHistory\":true,\"quality\":\""+MAJsonEscape(earlyQuality)+"\",\"copiedBars\":"+IntegerToString(earlyCopied)+",\"observedAfterServerTime\":"+IntegerToString((long)earlyBaseline)+",\"sourceCutoffServerTime\":"+IntegerToString((long)earlyProcessed)+",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(EarlyMinimumNoticeRank)+"\",\"ledgerWritable\":"+JBool(earlyStoreOK)+",\"events\":[");
+ FileWriteString(file,"{\"spec\":\"early-v2\",\"available\":"+JBool(earlyReady)+",\"sourceFrame\":\"M1\",\"sourceSeconds\":60,\"reconstructedHistory\":true,\"quality\":\""+MAJsonEscape(earlyQuality)+"\",\"copiedBars\":"+IntegerToString(earlyCopied)+",\"observedAfterServerTime\":"+IntegerToString((long)earlyBaseline)+",\"sourceCutoffServerTime\":"+IntegerToString((long)earlyProcessed)+",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(EarlyMinimumNoticeRank)+"\",\"ledgerWritable\":"+JBool(earlyStoreOK)+",\"events\":[");
  for(int i=0;i<ArraySize(earlyEvents);i++) {if(i>0) FileWriteString(file,",");FileWriteString(file,EarlyEventJson(earlyEvents[i]));}
  FileWriteString(file,"],\"observedReceipts\":[");for(int i=0;i<ArraySize(earlyReceipts);i++) {if(i>0) FileWriteString(file,",");FileWriteString(file,earlyReceipts[i]);}
  FileWriteString(file,"],\"observationLedgerPolicy\":\"all-scope-first-v2\",\"observationLedgerFilesRead\":"+IntegerToString(earlyLedgerFilesRead)+",\"duplicateReceiptConflicts\":"+IntegerToString(earlyReceiptConflicts)+",\"observationThroughServerTime\":"+IntegerToString((long)earlyObservationThrough)+",\"firstExits\":");ExportEarlyExits(file);
- FileWriteString(file,",\"sourceCandles\":");ExportEarlyCandles(file,earlyM1);FileWriteString(file,",\"m5Candles\":");ExportEarlyCandles(file,earlyM5);FileWriteString(file,",\"h1Candles\":");ExportEarlyCandles(file,earlyH1);FileWriteString(file,"}");
+ FileWriteString(file,",\"sourceCandles\":");ExportEarlyCandles(file,earlyM1);FileWriteString(file,",\"m5Candles\":");ExportEarlyCandles(file,earlyM5);FileWriteString(file,",\"h1Candles\":");ExportEarlyCandles(file,earlyH1);FileWriteString(file,",\"m15Candles\":");ExportEarlyCandles(file,earlyM15);FileWriteString(file,",\"h4Candles\":");ExportEarlyCandles(file,earlyH4);FileWriteString(file,"}");
 }

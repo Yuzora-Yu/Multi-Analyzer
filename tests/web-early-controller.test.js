@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 const now=1800000000000,metadata={retCode:0,result:{category:'linear',list:[{symbol:'XAUUSDT',status:'Trading',priceFilter:{tickSize:'0.01'}}]}};
 function frame(seconds){return Array.from({length:180},(_,i)=>({time:Math.floor((now-seconds*180000)/60000)*60000+i*seconds*1000,open:100,high:100.4,low:99.6,close:100,volume:100}));}
 function harness(options={}){let calls=[],stored=null,writes=0;const c=Controller.create({now:()=>now,allowed:()=>true,
- fetchKlines:async key=>{calls.push(key);return frame(({'1m':60,'5m':300,'1h':3600})[key]);},
+ fetchKlines:async key=>{calls.push(key);return frame(({'1m':60,'5m':300,'1h':3600,'15m':900,'4h':14400})[key]);},
  fetchJson:async url=>{calls.push(url);return structuredClone(metadata);},read:()=>stored,write:v=>{stored=v;writes++;},...options});return {c,calls,stored:()=>stored,writes:()=>writes};}
 test('point comes from the exact live contract metadata, never display digits or another instrument',()=>{
  assert.equal(Controller.pointFrom(metadata),.01);
@@ -12,7 +12,7 @@ test('point comes from the exact live contract metadata, never display digits or
  }
 });
 test('live load reuses supplied M1/M5/H1 and adds no timer or delivery',async()=>{
- const h=harness();await h.c.load({m1:frame(60),m5:frame(300),h1:frame(3600)});assert.deepEqual(h.calls,[Controller.META_URL]);
+ const h=harness();await h.c.load({m1:frame(60),m5:frame(300),h1:frame(3600),m15:frame(900),h4:frame(14400)});assert.deepEqual(h.calls,[Controller.META_URL]);
  assert(h.c.inspect().result.ready);assert.equal(h.c.inspect().result.sourceKey,'BYBIT:XAUUSDT:linear');assert.equal(h.writes(),1);
  h.c.evaluate();assert.equal(h.writes(),1);assert.equal(Object.keys(h.stored().receipts).length,0);
  const source=fs.readFileSync('early-alert-controller.js','utf8');assert(!/\b(?:setInterval|setTimeout|Notification|sendMail|WebSocket)\s*\(/.test(source));
@@ -51,14 +51,14 @@ test('existing refresh opportunities retry a failed initial fetch and coalesce c
  assert.equal(calls,2);assert(h.c.inspect().result.ready);
 });
 test('the existing refresh callback fetches newly closed minutes without resetting the observation baseline',async()=>{
- let time=now;const calls=[],h=harness({now:()=>time,fetchKlines:async key=>{calls.push(key);const rows=frame(({'1m':60,'5m':300,'1h':3600})[key]);
+ let time=now;const calls=[],h=harness({now:()=>time,fetchKlines:async key=>{calls.push(key);const rows=frame(({'1m':60,'5m':300,'1h':3600,'15m':900,'4h':14400})[key]);
   if(key==='1m'&&time>now)rows.push({time:now,open:100,high:101,low:99,close:100.5,volume:100});return rows;}});
  await h.c.load();const baseline=h.c.inspect().observation.baseline;calls.length=0;time+=60000;await h.c.refresh();
  assert.deepEqual(calls,['1m']);assert.equal(h.c.inspect().result.sourceClosedAt,time);assert.equal(h.c.inspect().observation.baseline,baseline);
 });
 test('metadata expiry is refreshed through the existing callback and delayed responses cannot overwrite newer socket data',async()=>{
  let time=now,metadataCalls=0,release;const h=harness({now:()=>time,fetchJson:async()=>{metadataCalls++;return metadata;},fetchKlines:async key=>{
-  const rows=frame(({'1m':60,'5m':300,'1h':3600})[key]);if(release&&key==='1m')await release.promise;return rows;}});
+  const rows=frame(({'1m':60,'5m':300,'1h':3600,'15m':900,'4h':14400})[key]);if(release&&key==='1m')await release.promise;return rows;}});
  await h.c.load();time+=6*3600000;let resolve;release={promise:new Promise(r=>{resolve=r;})};const pending=h.c.refresh();
  h.c.ingest({topic:'kline.1.XAUUSDT',data:[{interval:'1',start:time-60000,open:'100',high:'102',low:'99',close:'101',volume:'150',confirm:true}]});
  resolve();await pending;assert.equal(metadataCalls,2);assert.equal(h.c.inspect().pointObservedAt,time);assert.equal(h.c.inspect().result.sourceClosedAt,time);
@@ -68,7 +68,7 @@ test('archive mode disables the refresh callback as well as its initial fetch an
  assert.equal(h.c.ingest({topic:'kline.1.XAUUSDT',data:[{interval:'1',start:now}]}),false);
 });
 test('REST data cannot overwrite a newer socket revision of the same closed minute',async()=>{
- let time=now,release;const h=harness({now:()=>time,fetchKlines:async key=>{const rows=frame(({'1m':60,'5m':300,'1h':3600})[key]);
+ let time=now,release;const h=harness({now:()=>time,fetchKlines:async key=>{const rows=frame(({'1m':60,'5m':300,'1h':3600,'15m':900,'4h':14400})[key]);
   if(key==='1m'&&time>now){rows.push({time:now,open:100,high:100.4,low:99.6,close:100,volume:100});await release.promise;}return rows;}});
  await h.c.load();time+=60001;let resolve;release={promise:new Promise(r=>{resolve=r;})};const pending=h.c.refresh();
  h.c.ingest({topic:'kline.1.XAUUSDT',data:[{interval:'1',start:now,open:'100',high:'101.2',low:'99.9',close:'101.1',volume:'140',confirm:true}]});
@@ -76,7 +76,7 @@ test('REST data cannot overwrite a newer socket revision of the same closed minu
 });
 test('page loads the engine before its controller and separates added topics from the canonical selected timeframe',()=>{
  const app=fs.readFileSync('app.js','utf8'),html=fs.readFileSync('index.html','utf8');assert(html.indexOf('early-alert-core.js')<html.indexOf('early-alert-controller.js'));
- assert(html.includes('id="earlyContext"'));assert(app.includes("'1','5','60'"));assert(app.includes('earlyPanel?.ingest(payload)'));
+ assert(html.includes('id="earlyContext"'));assert(app.includes("'1','5','15','60','240'"));assert(app.includes('earlyPanel?.ingest(payload)'));
  assert(app.includes("if(String(k.interval)!==(currentTf().minutes===1440?'D':String(currentTf().minutes)))return;"));
  const socket=app.slice(app.indexOf('ws.onmessage = event =>'),app.indexOf('ws.onerror ='));
  assert(socket.indexOf('state.feedAt = Date.now()')>socket.indexOf('if(String(k.interval)!=='));
