@@ -24,10 +24,10 @@
   <h1>Multi-Analyzer MT5版</h1>
   <section id="home" aria-labelledby="home-title">
     <p class="release">XM向け・最新配布</p>
-    <h2 id="home-title">家用の本体 <small>1.0.0-home.12-preview.1</small></h2>
+    <h2 id="home-title">家用の本体 <small>1.0.0-home.13-preview.1</small></h2>
     <p>GOLD・BTCUSD・USDJPYなど、装着先の銘柄に対応します。反転帯、P／EXIT、独立BULL／BEARを表示します。</p>
-    <p>「表示設定 → 上位足」で確定した雲と高安構造を確認できます。有効帯は形成量・構造突破・侵入度などを見て、買い・売り各側の主帯と次候補に絞ります。</p>
-    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.12-preview.1.zip" download>家用最新版をダウンロード（ZIP）</a>
+    <p>「表示設定 → 上位足」で確定した雲と高安構造を確認できます。反転帯はD〜Sの形成ランクと、再訪・侵入・押し返しを反映した塗りで表示します。「情報」には画面外の帯と次の帯までの値幅も表示します。</p>
+    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.13-preview.1.zip" download>家用最新版をダウンロード（ZIP）</a>
     <p class="muted"><small>Windows版MT5用・コンパイル済みEX5と日本語手順付き</small> · <a href="#install">導入手順</a> · <a href="#update">更新手順</a></p>
     <div id="vwap">
       <h3>セッションVWAP <small>1.0.0 · M1用</small></h3>
@@ -35,7 +35,7 @@
       <p><a href="downloads/MultiAnalyzerSessionVWAP-1.0.0.zip" download>セッションVWAPをダウンロード（ZIP）</a> · <a href="#install-vwap">装着手順</a></p>
     </div>
     <details><summary>ファイルの照合情報（SHA256）</summary>
-      <p>家用本体 <code class="digest">bc85d03f4d5049b0d691dfaf3d6efb6bd6a9423a1a32007939aa6de61816ed05</code></p>
+      <p>家用本体 <code class="digest">a23cb238d7ada936fc19d7d45effdad3cd3436aa947786a210d0d18c8490337b</code></p>
       <p>セッションVWAP <code class="digest">3d04c99449d7180d853c6908fbdf1ccdc2a1db27cde4333f85fac53601a8867d</code></p>
     </details>
   </section>
@@ -54,7 +54,7 @@
   <ol>
     <li>家用最新版のZIPを展開し、<code>MultiAnalyzerGoldHome.ex5</code> を取り出します。</li>
     <li>XMのWindows版MT5を開き、メニューの<strong>「ファイル → データフォルダを開く」</strong>を選びます。</li>
-    <li>データフォルダ内の <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.12-preview.1</code> に <code>MultiAnalyzerGoldHome.ex5</code> をコピーします。</li>
+    <li>データフォルダ内の <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.13-preview.1</code> に <code>MultiAnalyzerGoldHome.ex5</code> をコピーします。</li>
     <li>MT5へ戻り、ナビゲータの「インディケータ」を右クリックして<strong>「更新」</strong>します。見えない場合は <code>Ctrl＋N</code> でナビゲータを表示します。</li>
     <li>ナビゲータの <code>MultiAnalyzerGoldHome</code> を、GOLDなどのチャートへドラッグします。「情報 ON」で本体の版を確認できます。</li>
   </ol>
@@ -88,10 +88,10 @@
   <h2 id="controls">ボタンの使い方</h2>
   <table>
     <tbody>
-      <tr><th scope="row">反転帯</th><td>有効・解消済みのSMC帯とPOC/VAH/VAL近似をまとめて表示・非表示にします。家用版の有効帯は、買い・売り各側の主帯と重ならない次候補までです。帯にマウスを重ねると、形成量の比較基準、構造突破、変位、再訪、最大侵入を確認できます。</td></tr>
+      <tr><th scope="row">反転帯</th><td>有効・解消済みのSMC帯とPOC/VAH/VAL近似をまとめて表示・非表示にします。家用版の有効帯はC〜Sを表示し、同方向で重なる帯は代表帯にまとめます。「表示設定 → D帯」でDも確認できます。帯にマウスを重ねると、形成量の比較基準、構造突破、変位、再訪、最大侵入、押し返しを確認できます。</td></tr>
       <tr><th scope="row">上位足</th><td>家用版の「表示設定」から、M5・M15・H1・H4・D1の小さな表示を切り替えます。たとえば H1 ↓ / ↑ は、雲が下向きで確定高安の構造が上向きです。</td></tr>
       <tr><th scope="row">下位足も</th><td>初期OFFでは表示中の時間足以上の帯を表示します。4時間足なら4時間・日足・週足、日足なら日足・週足が対象です。ONで取得済みの下位足の帯も追加します。有効帯と解消帯の両方に適用し、判定・AI保存は変わりません。対象の有効帯がない場合は0帯と表示します。履歴不足・品質保留は「詳細」で確認できます。</td></tr>
-      <tr><th scope="row">帯文字</th><td>有効帯の説明文字だけを切り替えます。初期ON、売り・買い各最大2件。画面の空きに引出線付きで配置し、空きがなければ文字を省略します。OFFでも帯の矩形とマウスを重ねた説明は残ります。元の価格帯や形成時刻をずらす機能ではありません。</td></tr>
+      <tr><th scope="row">帯文字</th><td>有効帯の説明文字を切り替えます。初期ON。画面の空きに引出線付きで配置し、空きがなければ文字を省略します。OFFでも帯の矩形とマウスを重ねた説明は残ります。</td></tr>
       <tr><th scope="row">解消帯</th><td>失効した帯を元の幅の点線で残し、右端を解消時刻で止めます。常設の説明文字を省き、マウスを重ねると「解消」・元の価格幅・形成元・形成/解消時刻・撤回理由を確認できます。初期ON、形成足ごとに直近最大3件。<code>RetiredZonesPerFrame</code>で0〜10件に調整できます。「下位足も OFF」では下位足の履歴を隠し、ONで再表示します。「反転帯 OFF」ではまとめて隠れます。</td></tr>
       <tr><th scope="row">BB</th><td>このインジのボリンジャーバンドを切り替えます。別途装着したBBには影響しません。</td></tr>
       <tr><th scope="row">リボン</th><td>EMAリボンを切り替えます。</td></tr>

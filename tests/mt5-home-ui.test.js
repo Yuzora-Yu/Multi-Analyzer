@@ -10,7 +10,7 @@ function js(s){return s.replace(/\b(?:string|int|double|bool|datetime|MAEarlyEve
 function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext({objects,calls,prefix:'test_',settingsOpen:false,showDetails:false,showBands:true,showBB:true,showRibbon:true,showSignals:true,showCloud:true,showRetired:true,showAllZoneFrames:false,showZoneLabels:true,showPDisplayTrace:true,showSessionProfile:true,showMorning:true,showDayMap:false,showEarly:true,earlyNotify:true,earlyDirty:true,EarlyMinimumDisplayRank:1,EarlyDisplayCount:16,_Symbol:'GOLD',PERIOD_M1:1,OBJ_PERIOD_M1:1,_Period:1,MA_EARLY_WAVE_ACTIVE:0,_Point:.01,key:'same-settings',panelText:'',
  earlyWaveLabels:[{eventIndex:0,ending:0}],PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
  earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
- showEnvironment:false,homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
+ showEnvironment:false,showWeakZones:false,zonePathText:'',homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
  FrameName:seconds=>({300:'M5',900:'M15',3600:'H1',14400:'H4',86400:'D1'})[seconds],PeriodSeconds:seconds=>seconds,
  ANCHOR_LEFT_UPPER:'left',BuyColor:()=>'buy',SellColor:()=>'sell',
  MathMax:Math.max,MathMin:Math.min,MathFloor:Math.floor,MathCeil:Math.ceil,ArraySize:a=>a.length,ArrayResize:(a,n)=>a.length=n,
@@ -38,7 +38,17 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
 }
 test('closed info has no box while the six controls and native BULL marker/label remain',()=>{const c=ui();c.Controls();c.Panel('technical');c.PaintEarly(true);assert.deepEqual([...c.objects.values()].filter(x=>x.type==='button').map(x=>x.slot),[0,1,2,3,4,5]);assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.objects.get('test_early.dot0')?.type,'arrow');assert.equal(c.calls.filter(x=>x.signal).length,1);assert(!c.objects.has('test_early.header'));});
 test('one info button opens and closes all explanatory text without changing initial signals or notifications',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,1);assert.equal(c.objects.get('test_panel0')?.text,'M1 BULL A');assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);});
-test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,17);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,6);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,18);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_weakZones');assert.equal(c.showWeakZones,true);assert.deepEqual(c.calls.filter(x=>x.persist).at(-1).persist,['same-settings.weakz',1]);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,6);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('info displays offscreen path only while connected and the reversal bands are enabled',()=>{
+ const c=ui();
+ c.zonePathText='売り帯 ↑\n売1 [S] H4 FVG 120–130（画面外）';
+ c.OnChartEvent(2,0,0,'test_details');
+ assert.equal(c.objects.get('test_panel2')?.text,'売1 [S] H4 FVG 120–130（画面外）');
+ c.homeLive=false;c.Panel('offline');
+ assert(![...c.objects.values()].some(x=>x.text?.includes('画面外')));
+ c.homeLive=true;c.showBands=false;c.Panel('bands off');
+ assert(![...c.objects.values()].some(x=>x.text?.includes('画面外')));
+});
 test('optional environment preserves divergent cloud and structure and withholds a stale reading',()=>{
  const c=ui(260);
  c.Controls();

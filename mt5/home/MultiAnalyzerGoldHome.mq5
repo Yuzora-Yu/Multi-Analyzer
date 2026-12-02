@@ -1,7 +1,7 @@
 #property copyright "Multi-Analyzer"
 #property link "https://yuzora-yu.github.io/Multi-Analyzer/"
-#property version "1.163"
-#property description "Multi-Analyzer MT5 1.0.0-home.12-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
+#property version "1.164"
+#property description "Multi-Analyzer MT5 1.0.0-home.13-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
 #property indicator_chart_window
 #property indicator_buffers 33
 #property indicator_plots 26
@@ -79,6 +79,7 @@ input bool ManualBlackout=false; // no automatic economic calendar is available 
 input bool ShowFrameDetails=false;
 input string InstanceName="default";
 input bool InitialEnvironment=false; // compact confirmed M5–D1 cloud and structure
+input bool InitialWeakZones=false;
 double e20[],e50[],bm[],bu[],bl[];
 double r5[],r8[],r13[],r21[],r34[],r55[],r89[],r144[],exitBuy[],exitSell[],pBuy[],pSell[],turnBuy[],turnSell[];
 double cloud0a[],cloud0b[],cloud1a[],cloud1b[],cloud2a[],cloud2b[],cloud3a[],cloud3b[],cloud4a[],cloud4b[],cloud5a[],cloud5b[],cloud6a[],cloud6b[];
@@ -104,13 +105,12 @@ MADayEntry morningEntries[];
 MAMorningProfile sessionProfile;
 bool showEarly=true,earlyNotify=true;
 bool showRetired=true;
-bool showAllZoneFrames=false,showZoneLabels=true;
+bool showAllZoneFrames=false,showZoneLabels=true,showWeakZones=false;
 bool showPDisplayTrace=true,pDisplayDirty=false,pDisplayStoreOK=true,pDisplayStoreWritable=true,pDisplayNeedsPaint=false;
 datetime pDisplayBaseline=0,pDisplayNextSave=0;
 string pDisplayScope="",pDisplayFile="";
 int pDisplayLease=INVALID_HANDLE;
 MAPDisplayRecord pDisplayRecords[];
-int zoneLabelBuy=0,zoneLabelSell=0;
 MALabelBox labelBoxes[];
 struct MAExitGroup {int side,first,last,count;double firstPrice,atr;string times;};
 int exitLabels=0,exitGroups=0;
@@ -118,9 +118,10 @@ string panelText="";
 datetime lastM15=0,lastH1=0,lastH4=0,lastExec=0,lastMinute=0;
 MAZone candidates[];
 MAZone retiredCandidates[];
-struct MAPriorityRecord {MAZone source;MAZonePriority importance;double activity,depth;bool matchedTime;};
+struct MAPriorityRecord {MAZone source;MAZonePriority importance;double activity,depth,rebound;bool matchedTime;};
 MAPriorityRecord importanceRecords[];
-double zoneDisplayATR=0;
+string zonePathText="";
+int zoneOffscreen=0;
 double SameTimeActivity(const MqlRates &c[],const int index,const int seconds) {
  if(seconds>=86400||index<0||index>=ArraySize(c)||MAVolume(c[index],VolumeBasis)<=0) return EMPTY_VALUE;
  long time=(long)c[index].time;
@@ -146,9 +147,14 @@ double ZonePenetration(const MAZone &z,const double candleLow,const double candl
  double entered=z.side>0?z.high-candleLow:candleHigh-z.low;
  return MathMax(0,MathMin(1,entered/(z.high-z.low)));
 }
+bool ZoneTouched(const MAZone &z,const MqlRates &bar) {
+ return bar.low<=z.high&&bar.high>=z.low;
+}
 void CacheFrameImportance(const MqlRates &c[],const MAZone &zones[]) {
  MAImportanceFact facts[];if(!MAImportancePrepare(c,VolumeBasis,facts)) return;
- int bars=ArraySize(c);double lows[],highs[];ArrayResize(lows,bars);ArrayResize(highs,bars);
+ int bars=ArraySize(c);double lows[],highs[],closes[],atr[];
+ ArrayResize(lows,bars);ArrayResize(highs,bars);ArrayResize(closes,bars);MAATR(c,atr);
+ for(int i=0;i<bars;i++) closes[i]=c[i].close;
  lows[bars-1]=c[bars-1].low;highs[bars-1]=c[bars-1].high;
  for(int i=bars-2;i>=0;i--) {lows[i]=MathMin(c[i].low,lows[i+1]);highs[i]=MathMax(c[i].high,highs[i+1]);}
  for(int i=0;i<ArraySize(zones);i++) {
@@ -158,6 +164,13 @@ void CacheFrameImportance(const MqlRates &c[],const MAZone &zones[]) {
   row.matchedTime=matched!=EMPTY_VALUE;
   row.activity=row.matchedTime?matched:row.importance.relativeVolume;
   row.depth=z.index+1<bars?ZonePenetration(z,lows[z.index+1],highs[z.index+1]):0;
+  row.rebound=0;
+  if(z.visits>0) {
+   int touch=bars-1;
+   while(touch>z.index&&!ZoneTouched(z,c[touch])) touch--;
+   while(touch>z.index+1&&ZoneTouched(z,c[touch-1])) touch--;
+   if(touch>z.index) row.rebound=MAHomeZoneRebound(z.side,z.side>0?z.high:z.low,atr[touch-1],closes,touch);
+  }
   int n=ArraySize(importanceRecords);ArrayResize(importanceRecords,n+1);importanceRecords[n]=row;
  }
 }
@@ -345,7 +358,7 @@ void Button(const string name,const string text,const int slot,const bool on,con
 }
 void Controls() {
  // Only the six primary controls are present while settings are collapsed.
- string hidden[]={"bb","ribbon","cloud","retired","frameScope","bandText","pDisplay","sessionVP","earlyNotify","earlyTest","environment","morning","dayMap"};
+ string hidden[]={"bb","ribbon","cloud","retired","frameScope","bandText","pDisplay","sessionVP","earlyNotify","earlyTest","environment","weakZones","morning","dayMap"};
  for(int i=0;i<ArraySize(hidden);i++) ObjectDelete(0,prefix+hidden[i]);
  Button("early","初動",0,showEarly);Button("signals","P/EXIT",1,showSignals);Button("toggle","反転帯",2,showBands);
  Button("details","情報",3,showDetails);Button("settings",settingsOpen?"表示設定 −":"表示設定 ＋",4,settingsOpen,true);Button("export","AI保存",5,true,true);
@@ -355,6 +368,8 @@ void Controls() {
   Button("pDisplay","P表示足",12,showPDisplayTrace);Button("sessionVP","前日VP",13,showSessionProfile);
   Button("earlyNotify","初動通知",14,earlyNotify);Button("earlyTest","通知試験",15,false,true);
   Button("environment","上位足",16,showEnvironment);
+  Button("weakZones","D帯",17,showWeakZones);
+  ObjectSetString(0,prefix+"weakZones",OBJPROP_TOOLTIP,"ON: 形成ランクDも表示候補に追加。通常はC〜S。");
   ObjectSetString(0,prefix+"environment",OBJPROP_TOOLTIP,"M5・M15・H1・H4・D1の確定した雲と高安構造をチャート上部に表示。");
   ObjectSetString(0,prefix+"sessionVP",OBJPROP_TOOLTIP,"前日D1区間のM5を按分した固定分布。情報OFFでも表示。実注文数量ではありません。");
   ObjectSetString(0,prefix+"pDisplay",OBJPROP_TOOLTIP,"元Pと初回描画処理時の足を接続。別サインではなく、未記録の過去時刻は推定しません。");
@@ -413,6 +428,7 @@ void PaintEnvironment() {
 void Panel(const string text) {
  panelText=text;PaintEnvironment();ObjectsDeleteAll(0,prefix+"panel");if(!showDetails) return;
  string display=EarlyStatusText();
+ if(showBands&&homeLive&&StringLen(zonePathText)>0) display+="\n"+zonePathText;
  if(showMorning) display+="\n"+MorningText();
  if(showDayMap) display+=(StringLen(display)>0?"\n":"")+DayMapText();
  if(showDetails) display+=(StringLen(display)>0?"\n":"")+text;
@@ -692,21 +708,29 @@ void PaintProfile() {
  }
 }
 void BeginLabelLayout() {
- ArrayResize(labelBoxes,0);zoneLabelBuy=0;zoneLabelSell=0;
+ ArrayResize(labelBoxes,0);
  int x,y;MqlTick tick;
  if(SymbolInfoTick(_Symbol,tick)&&ChartTimePriceToXY(0,0,TimeCurrent(),ChartQuote(tick),x,y)) {
   ArrayResize(labelBoxes,1);labelBoxes[0].left=0;labelBoxes[0].right=(int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS);
   labelBoxes[0].top=y-10;labelBoxes[0].bottom=y+10;
  }
 }
-void ZoneCallout(const MAZone &z,const string id,const string info,const bool primary) {
- if(!showZoneLabels||showDetails||(z.side>0?zoneLabelBuy:zoneLabelSell)>=2) return;
+string ZoneGradeLabel(const int grade) {
+ string labels[]={"D","C","B","A","S"};return labels[grade];
+}
+string ZoneConditionLabel(const int condition) {
+ string labels[]={"消耗","反応待ち","押し返し","未接触"};return labels[condition];
+}
+string ZoneRangeLabel(const MAZone &z,const int grade) {
+ return "["+ZoneGradeLabel(grade)+"] "+z.frame+" "+MAKind(z.kind)+" "+DoubleToString(z.low,_Digits)+"–"+DoubleToString(z.high,_Digits);
+}
+void ZoneCallout(const MAZone &z,const string id,const string info,const string label) {
+ if(!showZoneLabels||showDetails) return;
  int width=(int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS)-82,height=(int)ChartGetInteger(0,CHART_HEIGHT_IN_PIXELS,0)-20;
  double low=MathMax(z.low,ChartGetDouble(0,CHART_PRICE_MIN)),high=MathMin(z.high,ChartGetDouble(0,CHART_PRICE_MAX));
  if(low>high) return;
  double anchor=(low+high)*.5;
  int x,y;if(!ChartTimePriceToXY(0,0,TimeCurrent(),anchor,x,y)||y<0||y>height) return;
- string label=(z.side>0?"買":"売")+(primary?"主帯":"次候補")+" "+z.frame+" "+MAKind(z.kind)+" "+DoubleToString(z.low,_Digits)+"–"+DoubleToString(z.high,_Digits);
  int w=StringLen(label)*8+12,h=18,left=width-w-8,top=0;bool placed=false;
  for(int i=0;i<31&&!placed;i++) {
   int offset=i==0?0:((i+1)/2)*22*(i%2==1?1:-1),candidate=y-h/2+offset;
@@ -723,34 +747,40 @@ void ZoneCallout(const MAZone &z,const string id,const string info,const bool pr
   ObjectCreate(0,id+"leader",OBJ_TREND,0,t1,anchor,t2,p2);
   ObjectSetInteger(0,id+"leader",OBJPROP_COLOR,LightChart()?C'148,163,184':clrSlateGray);ObjectSetInteger(0,id+"leader",OBJPROP_RAY_RIGHT,false);ObjectSetInteger(0,id+"leader",OBJPROP_RAY_LEFT,false);ObjectSetInteger(0,id+"leader",OBJPROP_SELECTABLE,false);
  }
- if(z.side>0) zoneLabelBuy++;else zoneLabelSell++;
 }
-bool PaintZone(const MAZone &z,const int index,const bool primary,const MAPriorityRecord &record,const double depth) {
+color ZoneFill(const int side,const int condition) {
+ color lightBuy[]={C'238,246,250',C'221,238,246',C'181,219,236',C'202,229,241'};
+ color lightSell[]={C'252,243,239',C'249,229,220',C'241,197,177',C'246,215,200'};
+ color darkBuy[]={C'22,36,44',C'28,52,65',C'38,80,99',C'34,66,83'};
+ color darkSell[]={C'42,32,28',C'66,41,31',C'102,57,39',C'83,49,34'};
+ if(LightChart()) return side>0?lightBuy[condition]:lightSell[condition];
+ return side>0?darkBuy[condition]:darkSell[condition];
+}
+bool PaintZone(const MAZone &z,const int index,const string label,const int grade,const int condition,
+ const MAPriorityRecord &record,const int visits,const double depth,const double rebound,const string pathTip) {
  string id=prefix+"zone"+IntegerToString(index);
  datetime end=TimeCurrent()+PeriodSeconds((ENUM_TIMEFRAMES)_Period)*5;
- color col=LightChart()?(z.side>0?C'221,236,249':C'250,225,212'):(z.side>0?clrDarkSlateGray:clrSaddleBrown);
  ResetLastError();
  if(!ObjectCreate(0,id,OBJ_RECTANGLE,0,z.formed,z.low,end,z.high)) {zoneDrawError="帯オブジェクト作成失敗 "+IntegerToString(GetLastError());return false;}
  double bottom=ChartGetDouble(0,CHART_PRICE_MIN),top=ChartGetDouble(0,CHART_PRICE_MAX);
  if(z.high>=bottom&&z.low<=top) visibleBands++;
- ObjectSetInteger(0,id,OBJPROP_COLOR,col); ObjectSetInteger(0,id,OBJPROP_FILL,true);
+ ObjectSetInteger(0,id,OBJPROP_COLOR,ZoneFill(z.side,condition)); ObjectSetInteger(0,id,OBJPROP_FILL,true);
  ObjectSetInteger(0,id,OBJPROP_BACK,true); ObjectSetInteger(0,id,OBJPROP_SELECTABLE,false);
-  if(primary) {
+  if(grade>=3&&condition>0) {
    ObjectCreate(0,id+"outline",OBJ_RECTANGLE,0,z.formed,z.low,end,z.high);
-   ObjectSetInteger(0,id+"outline",OBJPROP_FILL,false);ObjectSetInteger(0,id+"outline",OBJPROP_WIDTH,2);
+   ObjectSetInteger(0,id+"outline",OBJPROP_FILL,false);ObjectSetInteger(0,id+"outline",OBJPROP_WIDTH,grade==4?2:1);
    ObjectSetInteger(0,id+"outline",OBJPROP_COLOR,z.side>0?BuyColor():SellColor());
    ObjectSetInteger(0,id+"outline",OBJPROP_BACK,true);ObjectSetInteger(0,id+"outline",OBJPROP_SELECTABLE,false);
   }
- string label=z.frame+" "+(z.side>0?"買反転 ":"売反転 ")+MAKind(z.kind)+" "+DoubleToString(z.low,_Digits)+"–"+DoubleToString(z.high,_Digits);
- string info=label+" | 形成 "+TimeToString(z.formed)+" (broker) | 再訪 "+IntegerToString(z.visits)+
+ string info=label+" | "+ZoneConditionLabel(condition)+" | 形成 "+TimeToString(z.formed)+" (broker) | 再訪 "+IntegerToString(visits)+
   " | "+z.frame+"終値が "+DoubleToString(z.side>0?z.low:z.high,_Digits)+(z.side>0?"未満":"超")+"で撤回。反転成立・入場ではありません。";
  if(z.kind==1) info+=" FVGは全充足でも失効。";
  string activity=record.activity==EMPTY_VALUE?"未取得":DoubleToString(record.activity,2)+"倍"+(record.matchedTime?"（同時刻中央値比）":"（直前21本比）");
  info+=" | 形成量 "+activity+" / "+MAVolumeName(VolumeBasis)+" | 構造突破 "+(record.importance.structure?"あり":"未確認")+
   " | 変位 "+(record.importance.bodyATR==EMPTY_VALUE?"未取得":DoubleToString(record.importance.bodyATR,2)+" ATR")+
-  " | 確定足の最大侵入 "+DoubleToString(depth*100,0)+"%";
+  " | 確定足の最大侵入 "+DoubleToString(depth*100,0)+"% | 直近訪問後の押し返し "+DoubleToString(rebound,2)+" ATR"+pathTip;
   if(ObjectFind(0,id+"outline")>=0) ObjectSetString(0,id+"outline",OBJPROP_TOOLTIP,info);
- ObjectSetString(0,id,OBJPROP_TOOLTIP,info);ZoneCallout(z,id,info,primary);
+ ObjectSetString(0,id,OBJPROP_TOOLTIP,info);ZoneCallout(z,id,info,label);
  return true;
 }
 void AppendRetiredZones(const MAZone &zones[],const datetime asof,const int maxAge) {
@@ -804,40 +834,83 @@ void RenderRetiredZones() {
 int RenderCandidates() {
  ObjectsDeleteAll(0,prefix+"zone");
  BeginLabelLayout();
- visibleBands=0;zoneDrawError="";
+ visibleBands=0;zoneOffscreen=0;zonePathText="";zoneDrawError="";
  if(!homeLive) return 0;
  RenderRetiredZones();
  if(!showBands) return 0;
  MqlTick tick;if(!SymbolInfoTick(_Symbol,tick)) return 0;
  double price=ChartQuote(tick);if(price<=0) return 0;
  double bottom=ChartGetDouble(0,CHART_PRICE_MIN),top=ChartGetDouble(0,CHART_PRICE_MAX);
- int sides[],records[];double lows[],highs[],scores[],depths[];
+ int sides[],records[],grades[],conditions[],visits[];
+ double lows[],highs[],priorities[],depths[],rebounds[];
  int size=ArraySize(candidates);
  ArrayResize(sides,size);ArrayResize(records,size);ArrayResize(lows,size);
- ArrayResize(highs,size);ArrayResize(scores,size);ArrayResize(depths,size);
- ArrayInitialize(scores,-100.0);
+ ArrayResize(highs,size);ArrayResize(priorities,size);ArrayResize(depths,size);
+ ArrayResize(grades,size);ArrayResize(conditions,size);ArrayResize(visits,size);ArrayResize(rebounds,size);
+ ArrayInitialize(priorities,EMPTY_VALUE);
  for(int i=0;i<size;i++) {
   MAZone z=candidates[i];
-  if(!MAZoneFrameVisible(z.seconds,PeriodSeconds(),showAllZoneFrames)||z.high<bottom||z.low>top) continue;
+  if(!MAZoneFrameVisible(z.seconds,PeriodSeconds(),showAllZoneFrames)) continue;
   int p=ImportanceIndex(z);
   if(p<0||!importanceRecords[p].importance.available) continue;
   MAPriorityRecord record=importanceRecords[p];
-  double depth=record.depth;
-  // Confirmed M1 can reveal deeper penetration since the last higher-frame close.
+  double formation=MAHomeZoneFormationScore(record.importance.tfPoints,record.activity,record.matchedTime,
+   record.importance.bodyATR,record.importance.structure,z.kind);
+  int grade=MAHomeZoneGrade(formation);
+  if(grade==0&&!showWeakZones) continue;
+  double depth=record.depth,rebound=record.rebound;
+  int count=z.visits;
+  // Continue the source visit count with closed M1 bars after the last source close.
   if(_Period==PERIOD_M1&&chartAvailable) {
-   for(int j=ArraySize(chartRates)-1;j>=0&&chartRates[j].time>=record.importance.observedThrough;j--)
+   int end=ArraySize(chartRates),start=end;
+   while(start>0&&chartRates[start-1].time>=record.importance.observedThrough) start--;
+   bool inside=z.inside;
+   if(start>0&&start<end&&chartRates[start-1].time+60==record.importance.observedThrough)
+    inside=chartRates[start-1].time>=z.formed&&ZoneTouched(z,chartRates[start-1]);
+   for(int j=start;j<end;j++) {
+    bool touched=ZoneTouched(z,chartRates[j]);
+    if(touched&&!inside) {count++;rebound=0;}
+    inside=touched;
     depth=MathMax(depth,ZonePenetration(z,chartRates[j].low,chartRates[j].high));
+   }
   }
+  if(z.kind==1&&depth>=1) continue;
+  int condition=MAHomeZoneCondition(count,depth,rebound);
   sides[i]=z.side;lows[i]=z.low;highs[i]=z.high;records[i]=p;depths[i]=depth;
-  scores[i]=MAHomeZoneScore(record.importance.tfPoints,record.activity,record.matchedTime,record.importance.bodyATR,record.importance.structure,z.visits,depth,z.kind);
+  grades[i]=grade;conditions[i]=condition;visits[i]=count;rebounds[i]=rebound;
+  priorities[i]=formation+(condition==0?-10:condition==2?3:condition==3?1:0);
  }
  int painted=0;
  for(int side=-1;side<=1;side+=2) {
-  int mainZone=MAHomeZonePick(side,price,zoneDisplayATR,bottom,top,-1,sides,lows,highs,scores);
-  if(mainZone<0) continue;
-  if(PaintZone(candidates[mainZone],painted,true,importanceRecords[records[mainZone]],depths[mainZone])) painted++;
-  int nextZone=MAHomeZonePick(side,price,zoneDisplayATR,bottom,top,mainZone,sides,lows,highs,scores);
-  if(nextZone>=0&&PaintZone(candidates[nextZone],painted,false,importanceRecords[records[nextZone]],depths[nextZone])) painted++;
+  int selected[],owners[],groups[];
+  MAHomeZoneSelect(side,price,sides,lows,highs,priorities,selected,owners);
+  if(ArraySize(selected)==0) continue;
+  double coverLow[],coverHigh[];
+  ArrayCopy(coverLow,lows);ArrayCopy(coverHigh,highs);ArrayResize(groups,size);ArrayInitialize(groups,0);
+  for(int j=0;j<size;j++) {
+   int owner=owners[j];if(owner<0) continue;
+   coverLow[owner]=MathMin(coverLow[owner],lows[j]);coverHigh[owner]=MathMax(coverHigh[owner],highs[j]);groups[owner]++;
+  }
+  if(StringLen(zonePathText)>0) zonePathText+="\n";
+  zonePathText+=side>0?"買い帯 ↓":"売り帯 ↑";
+  for(int j=0;j<ArraySize(selected);j++) {
+   int i=selected[j];
+   string label=(side>0?"買":"売")+IntegerToString(j+1)+" "+ZoneRangeLabel(candidates[i],grades[i]);
+   string pathTip="";
+   if(groups[i]>1) pathTip+=" | 重なる候補の範囲 "+DoubleToString(coverLow[i],_Digits)+"–"+DoubleToString(coverHigh[i],_Digits);
+   if(j+1<ArraySize(selected)) {
+    int next=selected[j+1];
+    double beforeLow=coverLow[i],beforeHigh=coverHigh[i],afterLow=coverLow[next],afterHigh=coverHigh[next];
+    for(int k=0;k<j;k++) {beforeLow=MathMin(beforeLow,coverLow[selected[k]]);beforeHigh=MathMax(beforeHigh,coverHigh[selected[k]]);}
+    for(int k=j+2;k<ArraySize(selected);k++) {afterLow=MathMin(afterLow,coverLow[selected[k]]);afterHigh=MathMax(afterHigh,coverHigh[selected[k]]);}
+    double distance=MAHomeZoneGap(side,beforeLow,beforeHigh,afterLow,afterHigh);
+    pathTip+=distance>0?" | 次の帯まで "+DoubleToString(distance,_Digits):" | 次の帯まで空きなし";
+   }
+   bool onScreen=highs[i]>=bottom&&lows[i]<=top;
+   zonePathText+="\n"+label+" "+ZoneConditionLabel(conditions[i])+(onScreen?"":"（画面外）")+pathTip;
+   if(!onScreen) {zoneOffscreen++;continue;}
+   if(PaintZone(candidates[i],painted,label,grades[i],conditions[i],importanceRecords[records[i]],visits[i],depths[i],rebounds[i],pathTip)) painted++;
+  }
  }
  return painted;
 }
@@ -857,7 +930,9 @@ void AppendFrameZones(const MqlRates &c[],const int seconds,const string frame,c
 }
 void BandCaption(const int painted) {
  ObjectDelete(0,prefix+"zone.caption");
- ObjectSetString(0,prefix+"toggle",OBJPROP_TOOLTIP,(showAllZoneFrames?"全足":FrameName((ENUM_TIMEFRAMES)_Period)+"以上")+" 注視"+IntegerToString(painted)+"帯 / 解消"+IntegerToString(retiredPainted)+"帯\n買い・売りごとに主帯と次候補まで。形成量・構造突破・侵入度・再訪・価格との距離で選択。取得範囲の帯はAI保存に記録。");
+ ObjectSetString(0,prefix+"toggle",OBJPROP_TOOLTIP,(showAllZoneFrames?"全足":FrameName((ENUM_TIMEFRAMES)_Period)+"以上")+
+  " 画面内 "+IntegerToString(painted)+"帯 / 画面外 "+IntegerToString(zoneOffscreen)+"帯 / 解消 "+IntegerToString(retiredPainted)+"帯\n"+
+  "D〜Sは形成ランク、塗りは現在の反応。画面外の有効帯と帯間の距離は「情報」。");
 }
 string ResponseLine(const MqlRates &c[],const MAFlowRow &rows[],const int seconds,const string frame) {
  MAResponseRow rs[];MAResponse(c,rows,seconds,rs);int n=ArraySize(rs);if(n==0) return frame+" 短期圧力・経過は保留";
@@ -875,14 +950,14 @@ void Refresh(const bool force=false) {
  if(!ReadSessions()) {
   homeLive=false;dayMapReady=false;morningReady=false;sessionProfile.available=false;
   dayMapReady=false;ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;retryHistory=true;
-  Panel("MT5 1.0.0-home.12-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
+  Panel("MT5 1.0.0-home.13-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
  }
  bool live=TerminalInfoInteger(TERMINAL_CONNECTED) && SymbolInfoTick(_Symbol,tick) && ChartQuote(tick)>0 && TimeTradeServer()>=tick.time && TimeTradeServer()-tick.time<120;
  homeLive=live&&SessionOpen(TimeCurrent());
  if(!live || !SessionOpen(TimeCurrent())) {
   ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;lastM15=0;
   retryHistory=true;
-  Panel("MT5 1.0.0-home.12-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
+  Panel("MT5 1.0.0-home.13-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
  }
  datetime m=iTime(_Symbol,PERIOD_M15,1),h=iTime(_Symbol,PERIOD_H1,1),q=iTime(_Symbol,PERIOD_H4,1);
  datetime x=iTime(_Symbol,(ENUM_TIMEFRAMES)_Period,1),minute=iTime(_Symbol,PERIOD_M1,1);
@@ -942,7 +1017,6 @@ void Refresh(const bool force=false) {
   if(_Period!=PERIOD_M5&&_Period!=PERIOD_M15&&_Period!=PERIOD_H1&&_Period!=PERIOD_H4) AppendFrameZones(chartRates,PeriodSeconds(),FrameName((ENUM_TIMEFRAMES)_Period),_Period==PERIOD_M1?480:12,nearATR,reference);
   if(_Period!=PERIOD_M5) response+="\n"+ResponseLine(chartRates,chartFlow,PeriodSeconds(),FrameName((ENUM_TIMEFRAMES)_Period));
  } else {holds+=FrameName((ENUM_TIMEFRAMES)_Period)+" 表示足: "+quality+"\n";retryHistory=true;}
- zoneDisplayATR=nearATR;
  RefreshTurn();int painted=RenderCandidates();
  string current="表示足保留: "+quality,entry="M15 P: 履歴・品質の確認待ち",volume="出来高未確認";
  if(chartAvailable) {
@@ -964,12 +1038,11 @@ void Refresh(const bool force=false) {
  }
  string quote="観測 "+TimeToString(tick.time,TIME_SECONDS)+" Bid "+DoubleToString(tick.bid,_Digits)+" / Ask "+DoubleToString(tick.ask,_Digits)+" / spread "+DoubleToString((tick.ask-tick.bid)/_Point,1)+"pt";
  string bandState=!showBands?"反転帯 OFF":"反転帯 "+IntegerToString(painted)+"件 / 価格範囲内 "+IntegerToString(visibleBands)+"件（形成元 M5/M15/H1/H4・表示足）";
- if(showBands && painted==0) bandState+=holds!=""?" / 取得・品質の保留あり":" / 有効な近接候補なし";
- if(showBands && nearATR<=0) bandState+=" / M15距離選別は保留";
+ if(showBands && painted==0) bandState+=holds!=""?" / 取得・品質の保留あり":" / 画面内の表示候補なし";
  bandState+="\n解消帯 "+(!showBands||!showRetired?"OFF":IntegerToString(retiredPainted)+"件 / 各足直近最大"+IntegerToString(RetiredZonesPerFrame)+"件・点線は解消時刻まで");
  if(zoneDrawError!="") holds+=zoneDrawError+"\n";
  BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);
- Panel("MT5 1.0.0-home.12-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
+ Panel("MT5 1.0.0-home.13-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
  ChartRedraw();
 }
 void SetPlots() {
@@ -1030,7 +1103,7 @@ void ExportAnalysis() {
  int file=FileOpen(name,FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);if(file==INVALID_HANDLE) {Print("Market export could not open local file");return;}
  string symbol=MAJsonEscape(_Symbol);
  MqlTick quote;ZeroMemory(quote);bool quoted=SymbolInfoTick(_Symbol,quote);
- FileWriteString(file,"{\"version\":\"1.0.0-home.12-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)TimeTradeServer())+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
+ FileWriteString(file,"{\"version\":\"1.0.0-home.13-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)TimeTradeServer())+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
  for(int s=0;s<ArraySize(weeklySessions);s++) {
   if(s>0) FileWriteString(file,",");
   FileWriteString(file,"{\"weekday\":"+IntegerToString(weeklySessions[s].weekday)+",\"startSeconds\":"+IntegerToString(weeklySessions[s].start)+",\"stopSeconds\":"+IntegerToString(weeklySessions[s].stop)+"}");
@@ -1097,6 +1170,7 @@ int OnInit() {
  // Do not reopen the old home.7 panel from its persisted flag.
  showDetails=InitialDetails;settingsOpen=false;
  showEnvironment=GlobalVariableCheck(key+".env")?GlobalVariableGet(key+".env")>0:InitialEnvironment;
+ showWeakZones=GlobalVariableCheck(key+".weakz")?GlobalVariableGet(key+".weakz")>0:InitialWeakZones;
  showAllZoneFrames=GlobalVariableCheck(key+".af")?GlobalVariableGet(key+".af")>0:InitialAllZoneFrames;
  showZoneLabels=GlobalVariableCheck(key+".zt")?GlobalVariableGet(key+".zt")>0:InitialZoneLabels;
  showMorning=InitialMorningMap; // old individual text-panel toggles do not gate the new information panel
@@ -1120,7 +1194,7 @@ int OnInit() {
  color colors[]={clrCyan,clrDeepSkyBlue,clrDodgerBlue,clrRoyalBlue,clrMediumPurple,clrViolet,clrOrange,clrOrangeRed,clrGold,clrGold,clrLimeGreen,clrTomato,clrAqua,clrDeepPink};
  for(int i=0;i<19;i++) {PlotIndexSetDouble(i,PLOT_EMPTY_VALUE,EMPTY_VALUE);if(i>=5) {PlotIndexSetString(i,PLOT_LABEL,labels[i-5]);PlotIndexSetInteger(i,PLOT_LINE_COLOR,colors[i-5]);PlotIndexSetInteger(i,PLOT_LINE_WIDTH,i>=13?2:1);if(i>=13) PlotIndexSetInteger(i,PLOT_ARROW,i<=14?159:i==16||i==18?234:233);}}
  IndicatorSetInteger(INDICATOR_DIGITS,_Digits);
- IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.12-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
+ IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.13-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
  ApplyPalette();Controls();SetPlots();
  EventSetTimer(2);Refresh(true);return INIT_SUCCEEDED;
 }
@@ -1147,6 +1221,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
  else if(sparam==prefix+"signals") {showSignals=!showSignals;GlobalVariableSet(key+".s",showSignals?1:0);}
  else if(sparam==prefix+"details") showDetails=!showDetails;
  else if(sparam==prefix+"environment") {showEnvironment=!showEnvironment;GlobalVariableSet(key+".env",showEnvironment?1:0);}
+ else if(sparam==prefix+"weakZones") {showWeakZones=!showWeakZones;GlobalVariableSet(key+".weakz",showWeakZones?1:0);}
  else if(sparam==prefix+"settings") settingsOpen=!settingsOpen;
  else if(sparam==prefix+"export") {ExportAnalysis();ObjectSetInteger(0,prefix+"export",OBJPROP_STATE,false);repaint=false;}
  else return;
