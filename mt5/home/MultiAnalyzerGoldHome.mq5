@@ -1,7 +1,7 @@
 #property copyright "Multi-Analyzer"
 #property link "https://yuzora-yu.github.io/Multi-Analyzer/"
-#property version "1.165"
-#property description "Multi-Analyzer MT5 1.0.0-home.14-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
+#property version "1.166"
+#property description "Multi-Analyzer MT5 1.0.0-home.15-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
 #property indicator_chart_window
 #property indicator_buffers 33
 #property indicator_plots 26
@@ -89,6 +89,7 @@ MAFlowRow chartFlow[],m15Flow[],hourFlow[];
 string prefix,key;
 bool showBands=true,showBB=true,showRibbon=true,showSignals=true,showDetails=false,chartAvailable=false;
 bool showCloud=true,settingsOpen=false;
+bool priceAlertOpen=false;
 bool showEnvironment=false;
 struct MAHomeEnvironmentRow {datetime closedAt;int cloud,structure;};
 MAHomeEnvironmentRow environmentRows[5];
@@ -326,7 +327,8 @@ color BuyColor() {return LightChart()?C'0,103,92':clrAqua;}
 color SellColor() {return LightChart()?C'155,56,29':clrOrange;}
 int ControlColumns() {return MAHomeColumns((int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS));}
 int EnvironmentTop() {return MAHomePanelTop((int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS),settingsOpen);}
-int PanelTop() {return EnvironmentTop()+(showEnvironment?MAHomeEnvironmentHeight(ControlColumns()):0);}
+int PriceAlertTop() {return EnvironmentTop()+(showEnvironment?MAHomeEnvironmentHeight(ControlColumns()):0);}
+int PanelTop() {return PriceAlertTop()+(priceAlertOpen?88:0);}
 int HomeContentTop() {return PanelTop();}
 void ApplyPalette() {
  color light[]={C'19,85,166',C'166,79,0',C'91,107,126',C'91,107,126',C'91,107,126',
@@ -358,20 +360,22 @@ void Button(const string name,const string text,const int slot,const bool on,con
  ObjectSetInteger(0,id,OBJPROP_FONTSIZE,9);ObjectSetString(0,id,OBJPROP_FONT,"Meiryo");
  ObjectSetString(0,id,OBJPROP_TEXT,text+(action?"":on?" ON":" OFF"));
 }
+#include "MAPriceAlert.mqh"
 void Controls() {
- // Only the six primary controls are present while settings are collapsed.
+ // Secondary controls stay hidden while display settings are collapsed.
  string hidden[]={"bb","ribbon","cloud","retired","frameScope","bandText","pDisplay","sessionVP","earlyNotify","earlyTest","environment","weakZones","counterEarly","morning","dayMap"};
  for(int i=0;i<ArraySize(hidden);i++) ObjectDelete(0,prefix+hidden[i]);
  Button("early","初動",0,showEarly);Button("signals","P/EXIT",1,showSignals);Button("toggle","反転帯",2,showBands);
  Button("details","情報",3,showDetails);Button("settings",settingsOpen?"表示設定 −":"表示設定 ＋",4,settingsOpen,true);Button("export","AI保存",5,true,true);
+ Button("priceAlert","価格通知",6,priceAlertLevel!=0);
  if(settingsOpen) {
-  Button("bb","BB",6,showBB);Button("ribbon","リボン",7,showRibbon);Button("cloud","雲",8,showCloud);
-  Button("retired","解消帯",9,showRetired);Button("frameScope","下位足",10,showAllZoneFrames);Button("bandText","帯文字",11,showZoneLabels);
-  Button("pDisplay","P表示足",12,showPDisplayTrace);Button("sessionVP","前日VP",13,showSessionProfile);
-  Button("earlyNotify","初動通知",14,earlyNotify);Button("earlyTest","通知試験",15,false,true);
-  Button("environment","上位足",16,showEnvironment);
-  Button("weakZones","D帯",17,showWeakZones);
-  Button("counterEarly","逆行初動",18,showCountertrendEarly);
+  Button("bb","BB",7,showBB);Button("ribbon","リボン",8,showRibbon);Button("cloud","雲",9,showCloud);
+  Button("retired","解消帯",10,showRetired);Button("frameScope","下位足",11,showAllZoneFrames);Button("bandText","帯文字",12,showZoneLabels);
+  Button("pDisplay","P表示足",13,showPDisplayTrace);Button("sessionVP","前日VP",14,showSessionProfile);
+  Button("earlyNotify","初動通知",15,earlyNotify);Button("earlyTest","通知試験",16,false,true);
+  Button("environment","上位足",17,showEnvironment);
+  Button("weakZones","D帯",18,showWeakZones);
+  Button("counterEarly","逆行初動",19,showCountertrendEarly);
   ObjectSetString(0,prefix+"counterEarly",OBJPROP_TOOLTIP,"M5確定雲と当日VWAPの両方に逆らうB/Cの表示。初期OFF。");
   ObjectSetString(0,prefix+"weakZones",OBJPROP_TOOLTIP,"ON: 形成ランクDも表示候補に追加。通常はC〜S。");
   ObjectSetString(0,prefix+"environment",OBJPROP_TOOLTIP,"M5・M15・H1・H4・D1の確定した雲と高安構造をチャート上部に表示。");
@@ -384,6 +388,7 @@ void Controls() {
  ObjectSetString(0,prefix+"details",OBJPROP_TOOLTIP,"朝ゾーン・前日地図・初動状態・判定詳細をまとめて開閉。初期OFF。サインの計算とAI保存は継続。");
  ObjectSetString(0,prefix+"settings",OBJPROP_TOOLTIP,"BB・リボン・雲・上位足・帯の表示範囲・前日VP・初動通知をまとめて開閉。");
  ObjectSetString(0,prefix+"export",OBJPROP_TOOLTIP,"現在の確定足・帯・初動の観測記録をPC内へAI保存。");
+ PaintPriceAlert();
 }
 void RememberEnvironment(const int index,const MAFlowRow &flow[]) {
  if(!showEnvironment || ArraySize(flow)==0) return;
@@ -954,14 +959,14 @@ void Refresh(const bool force=false) {
  if(!ReadSessions()) {
   homeLive=false;dayMapReady=false;morningReady=false;sessionProfile.available=false;
   dayMapReady=false;ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;retryHistory=true;
-  Panel("MT5 1.0.0-home.14-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
+  Panel("MT5 1.0.0-home.15-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
  }
  bool live=TerminalInfoInteger(TERMINAL_CONNECTED) && SymbolInfoTick(_Symbol,tick) && ChartQuote(tick)>0 && TimeTradeServer()>=tick.time && TimeTradeServer()-tick.time<120;
  homeLive=live&&SessionOpen(TimeCurrent());
  if(!live || !SessionOpen(TimeCurrent())) {
   ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;lastM15=0;
   retryHistory=true;
-  Panel("MT5 1.0.0-home.14-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
+  Panel("MT5 1.0.0-home.15-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
  }
  datetime m=iTime(_Symbol,PERIOD_M15,1),h=iTime(_Symbol,PERIOD_H1,1),q=iTime(_Symbol,PERIOD_H4,1);
  datetime x=iTime(_Symbol,(ENUM_TIMEFRAMES)_Period,1),minute=iTime(_Symbol,PERIOD_M1,1);
@@ -1046,7 +1051,7 @@ void Refresh(const bool force=false) {
  bandState+="\n解消帯 "+(!showBands||!showRetired?"OFF":IntegerToString(retiredPainted)+"件 / 各足直近最大"+IntegerToString(RetiredZonesPerFrame)+"件・点線は解消時刻まで");
  if(zoneDrawError!="") holds+=zoneDrawError+"\n";
  BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);
- Panel("MT5 1.0.0-home.14-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
+ Panel("MT5 1.0.0-home.15-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
  ChartRedraw();
 }
 void SetPlots() {
@@ -1107,7 +1112,7 @@ void ExportAnalysis() {
  int file=FileOpen(name,FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);if(file==INVALID_HANDLE) {Print("Market export could not open local file");return;}
  string symbol=MAJsonEscape(_Symbol);
  MqlTick quote;ZeroMemory(quote);bool quoted=SymbolInfoTick(_Symbol,quote);
- FileWriteString(file,"{\"version\":\"1.0.0-home.14-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)TimeTradeServer())+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
+ FileWriteString(file,"{\"version\":\"1.0.0-home.15-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)TimeTradeServer())+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
  for(int s=0;s<ArraySize(weeklySessions);s++) {
   if(s>0) FileWriteString(file,",");
   FileWriteString(file,"{\"weekday\":"+IntegerToString(weeklySessions[s].weekday)+",\"startSeconds\":"+IntegerToString(weeklySessions[s].start)+",\"stopSeconds\":"+IntegerToString(weeklySessions[s].stop)+"}");
@@ -1165,6 +1170,7 @@ int OnInit() {
  ObjectsDeleteAll(0,"MAGold_"+IntegerToString(ChartID())+"_");
  prefix="MAGold_"+IntegerToString(ChartID())+"_"+IntegerToString(GetMicrosecondCount())+"_";
  key="MAGold.1.1.preview."+IntegerToString(ChartID())+"."+InstanceName;
+ InitPriceAlert();
  showBands=GlobalVariableCheck(key+".z")?GlobalVariableGet(key+".z")>0:InitialBands;
  showBB=GlobalVariableCheck(key+".b")?GlobalVariableGet(key+".b")>0:InitialBB;
  showRibbon=GlobalVariableCheck(key+".r")?GlobalVariableGet(key+".r")>0:InitialRibbon;
@@ -1199,17 +1205,20 @@ int OnInit() {
  color colors[]={clrCyan,clrDeepSkyBlue,clrDodgerBlue,clrRoyalBlue,clrMediumPurple,clrViolet,clrOrange,clrOrangeRed,clrGold,clrGold,clrLimeGreen,clrTomato,clrAqua,clrDeepPink};
  for(int i=0;i<19;i++) {PlotIndexSetDouble(i,PLOT_EMPTY_VALUE,EMPTY_VALUE);if(i>=5) {PlotIndexSetString(i,PLOT_LABEL,labels[i-5]);PlotIndexSetInteger(i,PLOT_LINE_COLOR,colors[i-5]);PlotIndexSetInteger(i,PLOT_LINE_WIDTH,i>=13?2:1);if(i>=13) PlotIndexSetInteger(i,PLOT_ARROW,i<=14?159:i==16||i==18?234:233);}}
  IndicatorSetInteger(INDICATOR_DIGITS,_Digits);
- IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.14-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
+ IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.15-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
  ApplyPalette();Controls();SetPlots();
  EventSetTimer(2);Refresh(true);return INIT_SUCCEEDED;
 }
 int OnCalculate(const int rates_total,const int prev_calculated,const datetime &time[],const double &open[],const double &high[],const double &low[],const double &close[],const long &tick_volume[],const long &volume[],const int &spread[]) {
- ArraySetAsSeries(time,false);Refresh();FillPlots(rates_total,time);return rates_total;
+ WatchPriceAlert();ArraySetAsSeries(time,false);Refresh();FillPlots(rates_total,time);return rates_total;
 }
-void OnTimer() {Refresh();RefreshEarly();PaintEarly();SavePDisplayTrace();if(showDetails) Panel(panelText);}
+void OnTimer() {WatchPriceAlert();Refresh();RefreshEarly();PaintEarly();SavePDisplayTrace();if(showDetails) Panel(panelText);}
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam) {
  if(id==CHARTEVENT_CHART_CHANGE) {ApplyPalette();Controls();int painted=RenderCandidates();BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);Panel(panelText);ChartRedraw();return;}
  if(id!=CHARTEVENT_OBJECT_CLICK) return;
+ if(PriceAlertClick(sparam)) {
+  Controls();int painted=RenderCandidates();BandCaption(painted);PaintSignals();Panel(panelText);ChartRedraw();return;
+ }
  bool repaint=true;
  if(sparam==prefix+"toggle") {showBands=!showBands;GlobalVariableSet(key+".z",showBands?1:0);}
  else if(sparam==prefix+"bb") {showBB=!showBB;GlobalVariableSet(key+".b",showBB?1:0);}

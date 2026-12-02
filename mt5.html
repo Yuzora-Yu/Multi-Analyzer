@@ -24,11 +24,12 @@
   <h1>Multi-Analyzer MT5版</h1>
   <section id="home" aria-labelledby="home-title">
     <p class="release">XM向け・最新配布</p>
-    <h2 id="home-title">家用の本体 <small>1.0.0-home.14-preview.1</small></h2>
+    <h2 id="home-title">家用の本体 <small>1.0.0-home.15-preview.1</small></h2>
     <p>GOLD・BTCUSD・USDJPYなど、装着先の銘柄に対応します。反転帯、P／EXIT、独立BULL／BEARを表示します。</p>
+    <p>「価格通知」から任意の価格を設定できます。チャート価格が到達・通過すると、MT5端末内で一度だけ通知します。</p>
     <p>M1初動は緑▲がBULL、赤▼がBEAR。判定時にM5確定雲と当日VWAPの両方に逆らうB/Cは初期非表示です。「表示設定 → 逆行初動」で再表示できます。</p>
     <p>「表示設定 → 上位足」で確定した雲と高安構造を確認できます。反転帯はD〜Sの形成ランクと、再訪・侵入・押し返しを反映した塗りで表示します。「情報」には画面外の帯と次の帯までの値幅も表示します。</p>
-    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.14-preview.1.zip" download>家用最新版をダウンロード（ZIP）</a>
+    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.15-preview.1.zip" download>家用最新版をダウンロード（ZIP）</a>
     <p class="muted"><small>Windows版MT5用・コンパイル済みEX5と日本語手順付き</small> · <a href="#install">導入手順</a> · <a href="#update">更新手順</a></p>
     <div id="vwap">
       <h3>セッションVWAP <small>1.0.0 · M1用</small></h3>
@@ -36,7 +37,7 @@
       <p><a href="downloads/MultiAnalyzerSessionVWAP-1.0.0.zip" download>セッションVWAPをダウンロード（ZIP）</a> · <a href="#install-vwap">装着手順</a></p>
     </div>
     <details><summary>ファイルの照合情報（SHA256）</summary>
-      <p>家用本体 <code class="digest">8f95167f5f1fad3d7ad0ea67fbb6376d88f4776e4dd1c49eff5a7105844274cf</code></p>
+      <p>家用本体 <code class="digest">1d30b0cdf70c51571d92f36498097b9a6f81682ae4c40d52338dff6a276152be</code></p>
       <p>セッションVWAP <code class="digest">3d04c99449d7180d853c6908fbdf1ccdc2a1db27cde4333f85fac53601a8867d</code></p>
     </details>
   </section>
@@ -55,7 +56,7 @@
   <ol>
     <li>家用最新版のZIPを展開し、<code>MultiAnalyzerGoldHome.ex5</code> を取り出します。</li>
     <li>XMのWindows版MT5を開き、メニューの<strong>「ファイル → データフォルダを開く」</strong>を選びます。</li>
-    <li>データフォルダ内の <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.14-preview.1</code> に <code>MultiAnalyzerGoldHome.ex5</code> をコピーします。</li>
+    <li>データフォルダ内の <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.15-preview.1</code> に <code>MultiAnalyzerGoldHome.ex5</code> をコピーします。</li>
     <li>MT5へ戻り、ナビゲータの「インディケータ」を右クリックして<strong>「更新」</strong>します。見えない場合は <code>Ctrl＋N</code> でナビゲータを表示します。</li>
     <li>ナビゲータの <code>MultiAnalyzerGoldHome</code> を、GOLDなどのチャートへドラッグします。「情報 ON」で本体の版を確認できます。</li>
   </ol>
