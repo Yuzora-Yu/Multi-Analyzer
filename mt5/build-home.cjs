@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto');
 const {hash,page}=require('./release-tools.cjs');
 const root=path.resolve(__dirname,'..'),sourceDir=path.join(__dirname,'home');
-const version='1.0.0-home.11-preview.1',mqlVersion='1.162',baseVersion='1.1.0-preview.15';
+const version='1.0.0-home.12-preview.1',mqlVersion='1.163',baseVersion='1.1.0-preview.15';
 const compiler=process.env.MT5_METAEDITOR||'C:\\Program Files\\XMTrading MT5\\MetaEditor64.exe';
 const file=`MultiAnalyzerGoldHome-${version}.zip`,target=path.join(root,'downloads',file);
 if(fs.existsSync(target))throw Error('RELEASE_ALREADY_EXISTS_USE_NEW_VERSION');

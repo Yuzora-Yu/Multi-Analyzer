@@ -46,6 +46,43 @@ test('source-active OB/FVG do not expire by display age and withdrawn zones neve
  assert.equal(V.activeEligible(true,1,-1,24),false);
  assert.equal(V.activeEligible(true,3,1,24),false);
 });
+test('Home M1 ranks an older H1 support ahead of a more consumed overlapping M15 band',()=>{
+ const home=load('home/MAVisualCore.mqh');
+ const band=(low,high,active,age,limit,kind,quality)=>({low,high,side:1,active,age,limit,kind,score:home.homeScore(...quality,kind)});
+ const candidates=[
+  band(96,101,true,200,32,1,[18,1.02,true,3.2,false,2,.84]),
+  band(90,101,true,60,24,1,[28,1,true,2,true,2,.60]),
+  band(97,120,false,20,24,0,[28,3,true,2,true,0,0]),
+  band(82,90,true,61,24,0,[28,1,true,2,true,0,0])
+ ].filter(z=>home.activeEligible(z.active,z.kind,z.age,z.limit));
+ assert.equal(candidates.length,3);
+ const primary=home.homePick(candidates,1,98,5,80,106);
+ assert.deepEqual([candidates[primary].low,candidates[primary].high],[90,101]);
+ assert.equal(home.homePick(candidates,1,98,5,80,106,primary),2);
+ assert.equal(home.homePick(candidates,1,98,5,92,106,primary),-1);
+});
+test('Home ranking can prefer a supported nearby wave over a weak higher frame and limits eligible zones',()=>{
+ const home=load('home/MAVisualCore.mqh');
+ const good=home.homeScore(18,1.8,true,1.6,true,0,.1,1);
+ const weak=home.homeScore(38,home.empty,false,1,false,3,.8,1);
+ const filled=home.homeScore(38,4,true,2,true,0,1,1);
+ assert(good>weak);
+ assert(filled<10);
+ const candidates=[{side:-1,low:100,high:101,score:good+100},
+  {side:-1,low:106,high:110,score:good},{side:-1,low:107,high:111,score:good-1},
+  {side:-1,low:129,high:130,score:good+100},{side:-1,low:112,high:114,score:good-2},
+  {side:-1,low:104,high:106,score:weak}];
+ const primary=home.homePick(candidates,-1,103,5,95,140);
+ assert.equal(primary,1);
+ assert.equal(home.homePick(candidates,-1,103,5,95,140,primary),4);
+});
+test('Home supplies both acquisition paths to the active-zone renderer',()=>{
+ const source=fs.readFileSync(path.join(__dirname,'../mt5/home/MultiAnalyzerGoldHome.mq5'),'utf8');
+ assert.equal((source.match(/AppendActiveZones\(zs,n,/g)||[]).length,2);
+ assert.match(source,/MAActiveZoneEligible\(band\.active,band\.kind,bars-1-band\.index,maxAge\)/);
+ assert.equal((source.match(/=MAHomeZonePick\(/g)||[]).length,2);
+ assert.match(source,/PaintZone\(candidates\[mainZone\],painted,true,importanceRecords\[records\[mainZone\]\],depths\[mainZone\]\)/);
+});
 test('renderer reserves context separately, deduplicates it, and recalculates it on viewport changes',()=>{
  const source=fs.readFileSync(path.join(__dirname,'../mt5/MultiAnalyzerGold.mq5'),'utf8');
  assert.equal((source.match(/if\(MAActiveZoneEligible\(zs\[z\]\.active/g)||[]).length,2);
