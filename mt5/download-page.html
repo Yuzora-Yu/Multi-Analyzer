@@ -10,6 +10,9 @@
     h1{font-size:28px;line-height:1.5}h2{font-size:22px;margin-top:36px}
     section{background:#141d29;border:1px solid #344052;border-radius:14px;padding:22px;margin:22px 0}
     section h2{margin-top:0}.download{display:inline-block;background:#eec46b;color:#151515;padding:12px 20px;border-radius:9px;font-weight:bold;text-decoration:none}
+    #home{border-color:#eec46b}.release{color:#eec46b;font-weight:700;font-size:.875rem;margin:0 0 6px}
+    #vwap{border-left:3px solid #a58cff;padding-left:14px;margin-top:22px}#vwap h3{margin:0 0 6px}#vwap a{color:#c5b5ff}
+    details summary{cursor:pointer}a:focus-visible,summary:focus-visible{outline:2px solid #eec46b;outline-offset:4px}
     code{overflow-wrap:anywhere;background:#1b293b;padding:2px 5px;border-radius:4px;font-size:.88em}
     .digest{font-size:12px}small,.muted{color:#b8c1cc}li{margin:10px 0}nav{display:flex;flex-wrap:wrap;gap:10px 22px}
     table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:12px 8px;border-bottom:1px solid #344052}th{white-space:nowrap}
@@ -18,47 +21,50 @@
 </head>
 <body><main>
   <a href="./">← アナライザーへ戻る</a>
-  <h1>Gold・BTC・ドル円を、MT5上で分析</h1>
-  <p>Windows版MT5向けのカスタムインジケーターです。装着した銘柄の確定足から計算し、XMなどの業者が配信するFX・貴金属・暗号資産・指数などのCFDに使えます。コンパイル済みのex5を同梱しています。</p>
-  <section id="home" aria-label="独立BULL BEAR判定の家用版">
-    <h2>家用 home.11-preview.1 <small>独立 B / A / S 判定</small></h2>
-    <p><strong>1.0.0-home.11-preview.1</strong> は、初報・続報を同じ基準で判定します。最初からA/S、新しい条件でBの後にA、EXIT後のB/Aを表示できます。過去のサインのランク・価格・境界は保持します。</p>
-    <a class="download" href="downloads/MultiAnalyzerGoldHome-1.0.0-home.11-preview.1.zip" download>家用 home.11-preview.1をダウンロード（ZIP）</a>
-    <p><small>Windows用MT5 / コンパイル済みex5・ソース・日本語説明 / 545,579 bytes</small></p>
-    <p>EMA13奪回・レンジ突破に加え、雲の方向転換後と既存OB/FVG等からの反応を評価。M1/M5/M15/H1/H4の帯を区別し、反対帯と進行先の余地をA/S判定へ反映します。</p>
-    <h3>導入</h3>
-    <ol>
-      <li>ZIPを展開し、<code>MultiAnalyzerGoldHome.ex5</code> を取り出します。</li>
-      <li>MT5のデータフォルダ内 <code>MQL5/Indicators/MultiAnalyzerGold/Home/1.0.0-home.11-preview.1</code> へコピーします。</li>
-      <li>ナビゲータを更新し、古いMulti-Analyzerを外して新しい版を装着します。同じチャートに重ねて装着しません。</li>
-      <li>「情報 ON」で版を確認し、通常はOFFへ戻します。通常の6ボタンと、M1上の点・ラベルを維持しています。</li>
-    </ol>
-    <p>P・既存EXIT・保持方向・解消帯履歴は維持。端末内通知は初期A/S。外部メール中継は含めず、新形式の対応確認が必要です。旧版の台帳と過去の観測は残します。</p>
-    <p><small>新条件の将来の予測精度と、各銘柄の実チャート装着は未確認です。仕様は同梱 <code>EARLY_ALERT_SPEC.md</code> を参照してください。</small></p>
-    <details><summary>検証範囲・SHA256</summary><p>MetaEditor 0エラー・0警告。ZIP内manifestの全ファイルハッシュを照合済み。</p><code class="digest">04c6edd5614d8208b093cdf5113a3f3834c588078ad9b8e8fecce4680f96996c</code></details>
+  <h1>Multi-Analyzer MT5版</h1>
+  <section id="home" aria-labelledby="home-title">
+    <p class="release">XM向け・最新配布</p>
+    <h2 id="home-title">家用の本体 <small>{{homeVersion}}</small></h2>
+    <p>GOLD・BTCUSD・USDJPYなど、装着先の銘柄に対応します。反転帯、P／EXIT、独立BULL／BEARを表示します。</p>
+    <a class="download" href="downloads/{{homeFile}}" download>家用最新版をダウンロード（ZIP）</a>
+    <p class="muted"><small>Windows版MT5用・コンパイル済みEX5と日本語手順付き</small> · <a href="#install">導入手順</a> · <a href="#update">更新手順</a></p>
+    <div id="vwap">
+      <h3>セッションVWAP <small>{{vwapVersion}} · M1用</small></h3>
+      <p>XMのGOLD 1分足に紫線を追加します。MT5サーバーの日付が替わった後の最初の足でリセットし、業者のティック数で加重します。すでに家用の本体が入っている場合は、こちらの追加ファイルだけで使えます。</p>
+      <p><a href="downloads/{{vwapFile}}" download>セッションVWAPをダウンロード（ZIP）</a> · <a href="#install-vwap">装着手順</a></p>
+    </div>
+    <details><summary>ファイルの照合情報（SHA256）</summary>
+      <p>家用本体 <code class="digest">{{homeSha256}}</code></p>
+      <p>セッションVWAP <code class="digest">{{vwapSha256}}</code></p>
+    </details>
   </section>
-  <section aria-label="最新版のダウンロード">
-    <h2>{{version}} <small>検証版</small></h2>
+  <details id="preview">
+    <summary>比較・検証用のMT5版 {{version}}</summary>
     <p>{{scope}}</p>
-    <a class="download" href="downloads/{{file}}" download>最新版MT5版をダウンロード（ZIP）</a>
-    <p><small>Windows用 ex5・ソース・日本語手順 / {{bytes}} bytes</small></p>
+    <p><a href="downloads/{{file}}" download>検証版 {{version}} をダウンロード（ZIP）</a></p>
+    <p>同梱の <code>MultiAnalyzerGold.ex5</code> と <code>README_JA.txt</code> を使います。</p>
     <details><summary>検証範囲・SHA256</summary><p>{{runtimeVerification}}。Web版全機能の移植や予測精度を検証した版ではありません。</p><code class="digest">{{sha256}}</code></details>
-  </section>
+  </details>
   <nav aria-label="このページの手順">
     <a href="#install">初めての導入</a><a href="#update">既存版から更新</a><a href="#controls">ボタンの使い方</a><a href="#ai-save">AI保存とチャットへの添付</a>
   </nav>
 
   <h2 id="install">初めての導入</h2>
   <ol>
-    <li>上のZIPをダウンロードして展開します。使用するのは <code>MultiAnalyzerGold.ex5</code> です。ソースからのコンパイルは必要ありません。</li>
+    <li>家用最新版のZIPを展開し、<code>MultiAnalyzerGoldHome.ex5</code> を取り出します。</li>
     <li>XMのWindows版MT5を開き、メニューの<strong>「ファイル → データフォルダを開く」</strong>を選びます。</li>
-    <li><code>MQL5 → Indicators</code> と進み、<code>MultiAnalyzerGold → {{version}}</code> フォルダを作成します。その中へ <code>MultiAnalyzerGold.ex5</code> をコピーします。</li>
+    <li>データフォルダ内の <code>MQL5/Indicators/MultiAnalyzerGold/Home/{{homeVersion}}</code> に <code>MultiAnalyzerGoldHome.ex5</code> をコピーします。</li>
     <li>MT5へ戻り、ナビゲータの「インディケータ」を右クリックして<strong>「更新」</strong>します。見えない場合は <code>Ctrl＋N</code> でナビゲータを表示します。</li>
-    <li>分析したい <strong>GOLD・BTCUSD・USDJPYなど、業者に表示されている銘柄のチャート</strong>を開きます。接尾辞付きの銘柄もそのまま使います。ナビゲータの <code>MultiAnalyzerGold → {{version}} → MultiAnalyzerGold</code> を、そのチャートへドラッグします。ファイル名は従来互換のためGoldを含みますが、Gold専用ではありません。</li>
-    <li>入力値を確認して「OK」を押します。取得本数 <code>HistoryBars</code> は220〜1500本、初期値は1000本です。価格の同期が済むまで少し待ちます。</li>
-    <li><strong>「詳細 ON」</strong>でパネル先頭の版番号が <code>{{version}}</code> か確認します。確認後は「詳細 OFF」で文字を隠せます。</li>
+    <li>ナビゲータの <code>MultiAnalyzerGoldHome</code> を、GOLDなどのチャートへドラッグします。「情報 ON」で本体の版を確認できます。</li>
   </ol>
   <p class="note">自動売買・DLL・外部URLの許可は不要です。自動発注はしません。スマートフォン版MT5にはカスタムインジケーターを直接追加できません。</p>
+
+  <h2 id="install-vwap">セッションVWAPの装着</h2>
+  <ol>
+    <li>追加ZIPから <code>MultiAnalyzerSessionVWAP.ex5</code> を <code>MQL5/Indicators</code> にコピーします。</li>
+    <li>ナビゲータを更新し、<code>MultiAnalyzerSessionVWAP</code> をGOLDの1分足（M1）にドラッグします。</li>
+  </ol>
+  <p>Web版の日次VWAPはBybitの確定足と出来高を使い、UTC 0時（日本時間9時）でリセットします。XMの紫線とは値が異なり得ます。</p>
 
   <h2>Pの費用は銘柄から自動取得</h2>
   <p>同じex5を使うチャートへそれぞれ装着します。銘柄名の入力やGold価格への変換は不要です。価格桁・point・tick sizeと取引時間は装着先の銘柄仕様を使い、足は業者のBid/Last基準に従います。BTCでも業者の休場時間中は新しい判定を停止します。未同期・履歴不足・セッション不明は「詳細 ON」で確認できます。</p>
@@ -72,9 +78,9 @@
   <ol>
     <li>現在の入力値を控えます。特に <code>HistoryBars</code>、出来高の基準、費用・RRの設定を引き継ぎます。チャートの背景・ローソク色・縮尺を変更する必要はありません。</li>
     <li>最新版ZIPを展開し、上の手順で版番号ごとのフォルダへ新しいex5を置き、ナビゲータを更新します。旧ファイルは保存したままで構いません。</li>
-    <li>更新するチャートで <code>Ctrl＋I</code> を押し、<strong>MultiAnalyzerGoldだけ</strong>を選んで旧版の装着を解除します。他のボリンジャーバンドやJST時刻表示などはそのままにします。</li>
+    <li>更新するチャートで <code>Ctrl＋I</code> を押し、旧版の <strong>MultiAnalyzerGoldHome</strong> または <strong>MultiAnalyzerGold</strong> を外します。</li>
     <li>最新版フォルダのインジを同じチャートへ適用し、控えた入力値を設定します。新旧を重ねて装着しないでください。</li>
-    <li>「詳細 ON」で版番号を確認します。複数チャートで使う場合は、更新したいチャートごとに装着を更新します。ZIPをコピーしただけでは既存の装着版は切り替わりません。</li>
+    <li>「情報 ON」で本体の版番号を確認します。複数チャートで使う場合は、更新したいチャートごとに装着を更新します。</li>
   </ol>
   <p>インジはチャート本体の背景色・ローソク色・縮尺・グリッドを上書きしません。白背景では濃い文字と淡い帯、暗い背景では暗背景用の配色に追従します。旧ZIP・タグ・変更履歴はGitHubに保持します。</p>
 

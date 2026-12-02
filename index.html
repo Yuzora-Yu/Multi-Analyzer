@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=zone-importance1-early6">
+  <link rel="stylesheet" href="styles.css?v=zone-importance1-session-vwap">
   <script defer src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
   <script defer src="market-feed.js?v=4.3.3-session"></script>
   <script defer src="price-basis.js?v=1"></script>
@@ -39,7 +39,7 @@
   <script defer src="chart-evidence.js?v=4.3.4-exit-layout1"></script>
   <script defer src="marker-details.js?v=3-exit-blue"></script>
   <script defer src="demo-panel.js?v=4-pending-window"></script>
-  <script defer src="app.js?v=4.3.5-early-v2"></script>
+  <script defer src="app.js?v=4.3.5-session-vwap"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -71,9 +71,12 @@
       <a id="asiaForecastLink" class="ghost-button" href="forecast.html" target="_blank" rel="noopener">アジア予想 ↗</a>
       <button id="chartBands" class="ghost-button" type="button" aria-pressed="true" aria-label="ボリンジャーバンド表示" title="BB（20期間・±2σ）を表示・非表示">BB</button>
       <button id="chartReversal" class="ghost-button" type="button" aria-pressed="true" aria-label="SMC・反転候補帯の表示" title="SMCの帯と反転候補帯をまとめて表示・非表示">反転帯</button>
-      <a class="ghost-button" data-mt5-download href="downloads/MultiAnalyzerGold-1.1.0-preview.16.zip" download title="Windows用MT5・検証版 1.1.0-preview.16">MT5版 ↓</a>
-      <a class="ghost-button" href="mt5.html#home" title="家用home.11-preview.1・雲と帯を使う独立B/A/S判定">家用MT5 BULL／BEAR ↓</a>
-      <a class="mt5-guide-link" href="mt5.html">導入・更新手順</a>
+      <label class="history-control vwap-control"><select id="chartVwap" aria-label="VWAPの表示" title="Bybitの取得済み確定足と出来高で計算。日次はUTC 0時（日本時間9時）を境に、直近2日分を表示します。">
+        <option value="day">日次VWAP (UTC)</option>
+        <option value="rolling">ローリングVWAP</option>
+        <option value="off">VWAP非表示</option>
+      </select></label>
+      <a class="ghost-button" href="mt5.html#home">XM向け MT5最新版 ↓</a>
       <span>15分＝共通判定 ／ 1分・5分＝タイミング ／ 1H・4H・日足＝環境</span>
     </nav>
     <main class="terminal-main">
@@ -100,7 +103,7 @@
 
           <label class="history-control">表示 <select id="chartRange" aria-label="チャート表示本数"><option value="60">60本</option><option value="90">90本</option><option value="140">140本</option><option value="300" selected>300本</option><option value="0">全履歴</option></select><span id="historyCount"></span></label>
           <div class="legend" aria-label="チャート凡例">
-            <span class="ema20">EMA20</span><span class="ema50">EMA50</span><span class="vwap">VWAP</span><span class="bb-legend">BB(20,2)</span>
+            <span class="ema20">EMA20</span><span class="ema50">EMA50</span><span class="bb-legend">BB(20,2)</span>
           </div>
 
           <div class="toolbar-actions">
@@ -282,7 +285,7 @@
                   <div class="section-heading"><div><span class="eyebrow">INDICATOR STACK</span><h2>データスタック</h2></div></div>
                   <div class="metric-cards">
                     <div><span>EMA20 DIST</span><strong id="emaDistance">—</strong></div>
-                    <div><span>VWAP DIST</span><strong id="vwapDistance">—</strong></div>
+                    <div><span>ローリングVWAP差</span><strong id="vwapDistance">—</strong></div>
                     <div><span>MACD HIST</span><strong id="macdHist">—</strong></div>
                     <div><span>+DI / -DI</span><strong id="diValue">—</strong></div>
                     <div><span>VOL Z</span><strong id="volumeZ">—</strong></div>

@@ -1,0 +1,16 @@
+{
+  "version": "1.0.0",
+  "mqlVersion": "1.00",
+  "compiler": {
+    "errors": 0,
+    "warnings": 0
+  },
+  "files": {
+    "MultiAnalyzerSessionVWAP.mq5": "cff5a6840641837d71d7ff01b0fd2cf2ba8d664c3d4886ade1055cace6d158eb",
+    "README_SESSION_VWAP_JA.txt": "fc3ced944ebe17657750560da289ea2b4213122a5cc0a9262d41c7c3a6549a8b",
+    "MultiAnalyzerSessionVWAP.ex5": "185e63267f3b32d5a4b405ae98ca67891bec5bbcf594131a8178d0b04f898ffa"
+  },
+  "file": "MultiAnalyzerSessionVWAP-1.0.0.zip",
+  "bytes": 15480,
+  "sha256": "3d04c99449d7180d853c6908fbdf1ccdc2a1db27cde4333f85fac53601a8867d"
+}

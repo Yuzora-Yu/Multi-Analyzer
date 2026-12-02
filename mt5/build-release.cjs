@@ -24,6 +24,4 @@ const python=`import sys,zipfile,pathlib\np=pathlib.Path(sys.argv[1]);out=pathli
 const zip=cp.spawnSync('python',['-c',python,stage,target,...names],{encoding:'utf8',windowsHide:true});if(zip.status!==0)throw Error('ZIP_BUILD_FAILED');
 const bytes=fs.readFileSync(target),meta=validate({...config,file,bytes:bytes.length,sha256:hash(bytes),sources,compiledSha256:hash(binary),compiler:{errors:0,warnings:0}});
 fs.writeFileSync(path.join(root,'downloads/mt5-latest.json'),JSON.stringify(meta,null,2)+'\n');fs.writeFileSync(path.join(root,'mt5.html'),page(meta));
-const index=path.join(root,'index.html');let html=fs.readFileSync(index,'utf8');const link=`<a class="ghost-button" data-mt5-download href="downloads/${file}" download title="Windows用MT5・検証版 ${config.version}">MT5版 ↓</a>`;
-if(/<a\b[^>]*data-mt5-download[^>]*>[^<]*<\/a>/.test(html))html=html.replace(/<a\b[^>]*data-mt5-download[^>]*>[^<]*<\/a>/,link);else html=html.replace('      <span>15分＝共通判定',`      ${link}\n      <a class="mt5-guide-link" href="mt5.html">導入・更新履歴</a>\n      <span>15分＝共通判定`);
-fs.writeFileSync(index,html);console.log(JSON.stringify({version:meta.version,compiled:true,compilerErrors:0,compilerWarnings:0,zip:file,bytes:meta.bytes,sha256:meta.sha256,runtimeVerification:meta.runtimeVerification}));
+console.log(JSON.stringify({version:meta.version,compiled:true,compilerErrors:0,compilerWarnings:0,zip:file,bytes:meta.bytes,sha256:meta.sha256,runtimeVerification:meta.runtimeVerification}));

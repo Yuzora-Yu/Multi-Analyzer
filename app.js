@@ -63,7 +63,7 @@
     candleSeries: null,
     ema20Series: null,
     ema50Series: null,
-    vwapSeries: null,
+    vwapSeries: [],
     bbSeries: [],
     showChartBands: loadChartBands(),
     showReversalBands: loadReversalBands(),
@@ -586,7 +586,9 @@
     });
     state.ema20Series = state.chart.addLineSeries({ color: '#e6b85c', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
     state.ema50Series = state.chart.addLineSeries({ color: '#64a8ff', lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-    state.vwapSeries = state.chart.addLineSeries({ color: '#a58cff', lineWidth: 1, lineStyle: 2, priceLineVisible: false, lastValueVisible: false });
+    state.vwapSeries = [0, 1].map(() => state.chart.addLineSeries({
+      color: '#a58cff', lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+    }));
     state.bbSeries=['upper','mid','lower'].map((key,index)=>({key,series:state.chart.addLineSeries({color:index===1?'#7297c699':'#64a8ffb3',lineWidth:1,lineStyle:index===1?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,visible:state.showChartBands})}));
     $('chartBands').setAttribute('aria-pressed',String(state.showChartBands));
     $('chartReversal').setAttribute('aria-pressed',String(state.showReversalBands));
@@ -610,6 +612,33 @@
     return out;
   }
 
+  function renderChartVwap({ candles, series, intervalMinutes }) {
+    const control = $('chartVwap');
+    const dayOption = control.querySelector('option[value="day"]');
+    const dayMode = control.value === 'day';
+    const utcDay = time => Math.floor(time / 86_400_000);
+    const sessions = [];
+    if (dayMode && intervalMinutes < 1440) {
+      for (const point of lineData(candles, series.dayVwap)) {
+        const day = utcDay(point.time * 1000);
+        if (sessions.at(-1)?.day !== day) sessions.push({ day, points: [] });
+        sessions.at(-1).points.push(point);
+      }
+    }
+    const latestDay = utcDay(candles.at(-1)?.time);
+    const latestSession = sessions.at(-1);
+    const firstTime = candles[0]?.time;
+    const partial = utcDay(firstTime) === latestDay && firstTime % 86_400_000 !== 0;
+    dayOption.textContent = intervalMinutes >= 1440 ? '日次VWAP（分足・時間足用）'
+      : dayMode && latestSession?.day !== latestDay ? '日次VWAP（出来高待ち）'
+      : dayMode && partial ? '日次VWAP（取得分）' : '日次VWAP (UTC)';
+    state.vwapSeries[0].applyOptions({ lineStyle: dayMode ? 0 : 2 });
+    const visibleSessions = sessions.slice(-2);
+    state.vwapSeries[0].setData(control.value === 'rolling'
+      ? lineData(candles, series.vwap96) : visibleSessions.at(-1)?.points ?? []);
+    state.vwapSeries[1].setData(visibleSessions.at(-2)?.points ?? []);
+  }
+
   function renderChart() {
     initChart();
     if (!state.chart || !state.analysis?.exec?.series) return;
@@ -620,7 +649,7 @@
     state.candleSeries.setData(visible.map(c => ({ time: toChartTime(c.time), open: c.open, high: c.high, low: c.low, close: c.close })));
     state.ema20Series.setData(lineData(state.analysis.exec.candles.slice(offset), state.analysis.exec.series.ema20.slice(offset)));
     state.ema50Series.setData(lineData(state.analysis.exec.candles.slice(offset), state.analysis.exec.series.ema50.slice(offset)));
-    state.vwapSeries.setData(lineData(state.analysis.exec.candles.slice(offset), state.analysis.exec.series.vwap96.slice(offset)));
+    renderChartVwap(state.analysis.exec);
     renderChartBands(state.analysis.exec.candles,state.analysis.exec.series.bb);
 
     state.volumeSeries.setData(visible.map(c=>({time:toChartTime(c.time),value:c.volume,color:c.close>=c.open?'#43d49d66':'#ff6b7866'})));
@@ -1329,6 +1358,9 @@
       loadAllData();
     }));
     $('chartRange').addEventListener('change',()=>{renderChart();applyChartRange();});
+    $('chartVwap').addEventListener('change', () => {
+      if (state.chart && state.analysis?.exec?.series) renderChartVwap(state.analysis.exec);
+    });
     qsa('.timeframes button').forEach(button => button.addEventListener('click', () => {
       if (button.dataset.tf === state.tf) return;
       state.tf = button.dataset.tf;
@@ -1369,7 +1401,8 @@
     state.chartMarkers=[];state.markerLayoutKey=null;
     renderMarkerDetails();
     if (state.chart) state.chart.remove();
-    state.chart = state.candleSeries = state.ema20Series = state.ema50Series = state.vwapSeries = null;
+    state.chart = state.candleSeries = state.ema20Series = state.ema50Series = null;
+    state.vwapSeries = [];
     state.bbSeries=[];
     state.priceLines = [];
     state.earlyWithdrawalLine = null;

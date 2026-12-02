@@ -31,7 +31,8 @@
 .workspace-modes span { font-size:11px; color:var(--muted); }
 .workspace-modes button { min-height:40px; }
 .workspace-modes a.ghost-button { min-height:40px; display:inline-flex; align-items:center; text-decoration:none; white-space:nowrap; font-size:12px; }
-.workspace-modes .mt5-guide-link { color:var(--muted); font-size:11px; padding:10px 2px; }
+.workspace-modes .vwap-control { order:0; margin:0; }
+.workspace-modes .vwap-control select { min-height:32px; color:var(--violet); }
 .chart-focus .terminal-workspace { grid-template-columns:minmax(0,1fr); }
 .chart-focus .insight-panel,.chart-focus .market-hud,.chart-focus .action-compass { display:none; }
 .chart-focus #focusMode { color:var(--gold); border-color:var(--gold); }
@@ -193,7 +194,6 @@ button { color: inherit; -webkit-tap-highlight-color: transparent; }
 .legend span::before { content: ""; display: inline-block; width: 10px; height: 2px; margin-right: 4px; vertical-align: middle; }
 .legend .ema20::before { background: var(--gold); }
 .legend .ema50::before { background: var(--blue); }
-.legend .vwap::before { background: var(--violet); }
 .toolbar-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted-2); font: 8px "JetBrains Mono", monospace; }
 .file-button { position: relative; font-size: 8px; }
 .file-button input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }

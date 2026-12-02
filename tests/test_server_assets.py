@@ -62,6 +62,24 @@ class PublicAssetsTests(unittest.TestCase):
                 self.assertEqual(manifest['files']['MultiAnalyzerGoldHome.ex5'], home['compiledSha256'])
             with urllib.request.urlopen(base + '/downloads/mt5-home-latest.json') as response:
                 self.assertEqual(json.load(response), home)
+            with urllib.request.urlopen(base + '/downloads/mt5-session-vwap-latest.json') as response:
+                vwap = json.load(response)
+            with urllib.request.urlopen(base + '/mt5.html') as response:
+                downloads = response.read().decode('utf-8')
+            self.assertIn('XM向け・最新配布', downloads)
+            self.assertIn(f'href="downloads/{home["file"]}"', downloads)
+            self.assertIn(f'href="downloads/{vwap["file"]}"', downloads)
+            with urllib.request.urlopen(base + '/downloads/' + vwap['file']) as response:
+                archive = response.read()
+            self.assertEqual(hashlib.sha256(archive).hexdigest(), vwap['sha256'])
+            self.assertEqual(len(archive), vwap['bytes'])
+            with zipfile.ZipFile(io.BytesIO(archive)) as package:
+                manifest = json.loads(package.read('manifest.json'))
+                self.assertEqual(manifest['version'], vwap['version'])
+                self.assertIn('MultiAnalyzerSessionVWAP.ex5', manifest['files'])
+                self.assertEqual(set(package.namelist()), set(manifest['files']) | {'manifest.json'})
+                for name, digest in manifest['files'].items():
+                    self.assertEqual(hashlib.sha256(package.read(name)).hexdigest(), digest)
             for private in ['/downloads/other.zip', '/downloads/MultiAnalyzerGoldHome-1.0.0-home.999.zip', '/downloads/../.runtime/test.json', '/mt5/MultiAnalyzerGold.log']:
                 with self.subTest(private=private), self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(base + private)
