@@ -8,16 +8,16 @@ const early=fs.readFileSync(path.join(dir,'MAEarlyWavePaint.mqh'),'utf8');
 function body(source,name){const re=new RegExp('(?:void|int|string) '+name+'\\([^\\n]*?\\) \\{'),m=re.exec(source);assert(m,name);let depth=1,end=m.index+m[0].length,start=end;while(depth&&end<source.length){if(source[end]==='{')depth++;if(source[end]==='}')depth--;end++;}assert.equal(depth,0);return source.slice(start,end-1);}
 function js(s){return s.replace(/\b(?:string|int|double|bool|datetime|MAEarlyEvent) (\w+)\[\]=\{([^;]*?)\};/g,'let $1=[$2];').replace(/\b(?:string|int|double) (\w+)\[\];/g,'let $1=[];').replace(/\b(?:const\s+)?(?:int|string|double|bool|datetime|color|MAEarlyEvent|MAEarlyWaveLabel|MAFlowRow)\s+/g,'let ').replace(/\((?:int|double|ENUM_TIMEFRAMES)\)/g,'');}
 function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext({objects,calls,prefix:'test_',settingsOpen:false,showDetails:false,showBands:true,showBB:true,showRibbon:true,showSignals:true,showCloud:true,showRetired:true,showAllZoneFrames:false,showZoneLabels:true,showPDisplayTrace:true,showSessionProfile:true,showMorning:true,showDayMap:false,showEarly:true,earlyNotify:true,earlyDirty:true,EarlyMinimumDisplayRank:1,EarlyDisplayCount:16,_Symbol:'GOLD',PERIOD_M1:1,OBJ_PERIOD_M1:1,_Period:1,MA_EARLY_WAVE_ACTIVE:0,_Point:.01,key:'same-settings',panelText:'',
- earlyWaveLabels:[{eventIndex:0,ending:0}],PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
+ earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
  earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
  showEnvironment:false,showWeakZones:false,zonePathText:'',homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
  FrameName:seconds=>({300:'M5',900:'M15',3600:'H1',14400:'H4',86400:'D1'})[seconds],PeriodSeconds:seconds=>seconds,
- ANCHOR_LEFT_UPPER:'left',BuyColor:()=>'buy',SellColor:()=>'sell',
+ ANCHOR_LEFT_UPPER:'left',ANCHOR_UPPER:'upper',ANCHOR_LOWER:'lower',BuyColor:()=>'buy',SellColor:()=>'sell',
  MathMax:Math.max,MathMin:Math.min,MathFloor:Math.floor,MathCeil:Math.ceil,ArraySize:a=>a.length,ArrayResize:(a,n)=>a.length=n,
  ObjectDelete:(_,n)=>objects.delete(n),ObjectsDeleteAll:(_,p)=>{for(const n of objects.keys())if(n.startsWith(p))objects.delete(n);},
  Button:(name,text,slot,on,action)=>objects.set('test_'+name,{type:'button',slot,on,text,action}),
  ObjectFind:(_,n)=>objects.has(n)?0:-1,ObjectCreate:(_,n,type)=>objects.set(n,{type}),ObjectSetInteger:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},ObjectSetString:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},
- OBJPROP_TOOLTIP:'tooltip',OBJ_RECTANGLE_LABEL:'box',OBJ_LABEL:'label',OBJ_ARROW:'arrow',OBJPROP_TEXT:'text',
+ OBJPROP_TOOLTIP:'tooltip',OBJ_RECTANGLE_LABEL:'box',OBJ_LABEL:'label',OBJ_TEXT:'text-marker',OBJPROP_TEXT:'text',
  ChartGetInteger:(_,k)=>k==='width'?width:600,CHART_WIDTH_IN_PIXELS:'width',
  MorningText:()=> '朝ゾーン\n固定した帯',DayMapText:()=> '前日地図',EarlyStatusText:()=> 'M1 BULL A',LiveCostSummary:()=> '費用状態',
  StringLen:s=>s.length,StringGetCharacter:(s,i)=>s.charCodeAt(i),StringSubstr:(s,i,n)=>s.slice(i,i+n),StringReplace:()=>{},StringSplit:(s,sep,out)=>{out.push(...s.split(sep));return out.length;},
@@ -27,18 +27,37 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
  CHARTEVENT_CHART_CHANGE:1,CHARTEVENT_OBJECT_CLICK:2,ApplyPalette:()=>{},RenderCandidates:()=>0,BandCaption:()=>{},PaintSignals:()=>{},PaintProfile:()=>{},RefreshEarly:()=>{},
 });
  // Constants affect only styling and type checks in this harness.
- for(const n of main.match(/\b(?:OBJPROP_[A-Z_]+|CORNER_LEFT_UPPER|clr[A-Za-z]+|TIME_[A-Z_]+)\b/g)||[])if(!(n in c))c[n]=n;
+ for(const n of (main+early).match(/\b(?:OBJPROP_[A-Z_]+|CORNER_LEFT_UPPER|clr[A-Za-z]+|TIME_[A-Z_]+)\b/g)||[])if(!(n in c))c[n]=n;
  let panel=js(body(main,'Panel')).replace(/C'[^']*'/g,'0');
- let paint=js(body(early,'PaintEarly')).replace(/C'[^']*'/g,'0');
+ let paint=js(body(early,'PaintEarly')).replace(/C'([^']*)'/g,'"$1"');
  const pure=fs.readFileSync(path.join(dir,'MAHomeUiCore.mqh'),'utf8');
  for(const [name,args] of [['MAHomeColumns','width'],['MAHomeControlCount','expanded'],['MAHomePanelTop','width,expanded'],['MAHomeEnvironmentHeight','columns']])vm.runInContext(`function ${name}(${args}){${js(body(pure,name))}}`,c);
  for(const [name,args] of [['ControlColumns',''],['EnvironmentTop',''],['PanelTop',''],['RememberEnvironment','index,flow'],['EnvironmentArrow','direction'],['EnvironmentLabel','slot,text,ink,tip'],['PaintEnvironment','']])vm.runInContext(`function ${name}(${args}){${js(body(main,name)).replace(/C'[^']*'/g,'0')}}`,c);
  vm.runInContext(`function Controls(){${js(body(main,'Controls'))}};function Panel(text){${panel}};function PaintEarly(force=false){${paint}};function OnChartEvent(id,lparam,dparam,sparam){${js(body(main,'OnChartEvent'))}}`,c);
  return c;
 }
-test('closed info has no box while the six controls and native BULL marker/label remain',()=>{const c=ui();c.Controls();c.Panel('technical');c.PaintEarly(true);assert.deepEqual([...c.objects.values()].filter(x=>x.type==='button').map(x=>x.slot),[0,1,2,3,4,5]);assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.objects.get('test_early.dot0')?.type,'arrow');assert.equal(c.calls.filter(x=>x.signal).length,1);assert(!c.objects.has('test_early.header'));});
+test('closed info has no box while the six controls and a compact green BULL marker remain',()=>{const c=ui();c.Controls();c.Panel('technical');c.PaintEarly(true);assert.deepEqual([...c.objects.values()].filter(x=>x.type==='button').map(x=>x.slot),[0,1,2,3,4,5]);assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);const marker=c.objects.get('test_early.dot0');assert.equal(marker?.type,'text-marker');assert.equal(marker.text,'▲ A');assert.equal(marker.OBJPROP_COLOR,'0,115,65');assert.equal(marker.OBJPROP_FONTSIZE,9);assert.equal(c.calls.filter(x=>x.signal).length,0);assert(!c.objects.has('test_early.header'));});
 test('one info button opens and closes all explanatory text without changing initial signals or notifications',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,1);assert.equal(c.objects.get('test_panel0')?.text,'M1 BULL A');assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);});
-test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,18);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_weakZones');assert.equal(c.showWeakZones,true);assert.deepEqual(c.calls.filter(x=>x.persist).at(-1).persist,['same-settings.weakz',1]);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,6);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,19);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_weakZones');assert.equal(c.showWeakZones,true);assert.deepEqual(c.calls.filter(x=>x.persist).at(-1).persist,['same-settings.weakz',1]);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,6);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('countertrend display hides weak signals only, restores both directions and leaves events intact',()=>{
+ const c=ui();
+ c.earlyEvents.push({...c.earlyEvents[0],grade:1},{...c.earlyEvents[0],side:-1,grade:1});
+ c.earlyWaveLabels.push({eventIndex:1,ending:0},{eventIndex:2,ending:1});
+ c.earlyCountertrend=[false,true,false];
+ const before=JSON.stringify(c.earlyEvents);
+ c.PaintEarly(true);
+ assert(!c.objects.has('test_early.dot1'));
+ assert.equal(c.objects.get('test_early.dot2').text,'▼');
+ assert.equal(c.objects.get('test_early.dot2').OBJPROP_COLOR,'157,71,76');
+ assert.equal(c.objects.get('test_early.dot2').OBJPROP_FONTSIZE,8);
+ c.OnChartEvent(2,0,0,'test_settings');
+ c.OnChartEvent(2,0,0,'test_counterEarly');
+ assert.deepEqual(c.calls.filter(x=>x.persist).at(-1).persist,['same-settings.ctEarly',1]);
+ assert.equal(c.objects.get('test_early.dot1').text,'▲');
+ assert.match(c.objects.get('test_early.dot1').tooltip,/逆行/);
+ assert.equal(c.earlyNotify,true);
+ assert.equal(JSON.stringify(c.earlyEvents),before);
+});
 test('info displays offscreen path only while connected and the reversal bands are enabled',()=>{
  const c=ui();
  c.zonePathText='売り帯 ↑\n売1 [S] H4 FVG 120–130（画面外）';

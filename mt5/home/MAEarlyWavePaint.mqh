@@ -131,7 +131,8 @@ void PaintEarly(const bool force=false) {
  ObjectsDeleteAll(0,prefix+"early.");
  ObjectsDeleteAll(0,prefix+"mark.early");
  ObjectSetString(0,prefix+"early",OBJPROP_TOOLTIP,EarlyStatusText()+
-  "\n各サインはその確定足で独立判定。B/A/Sは強さであり、前のランクを引き継ぎません。");
+  "\n緑▲ BULL / 赤▼ BEAR。逆行初動 "+(showCountertrendEarly?"表示中":"B/Cを省略中")+
+  "（判定時のM5確定雲と当日VWAPの両方が逆向きの場合）。");
  if(!showEarly) return;
  PaintEarlyWithdrawal();
  if(_Period!=PERIOD_M1) return;
@@ -141,26 +142,31 @@ void PaintEarly(const bool force=false) {
   MAEarlyWaveLabel mark=earlyWaveLabels[i];
   MAEarlyEvent entry=earlyEvents[mark.eventIndex];
   if(entry.grade<EarlyMinimumDisplayRank) continue;
+  bool countertrend=mark.eventIndex<ArraySize(earlyCountertrend)&&earlyCountertrend[mark.eventIndex];
+  if(countertrend&&!showCountertrendEarly) continue;
   bool ranked=entry.grade>=2;
-  bool muted=!ranked||mark.ending!=MA_EARLY_WAVE_ACTIVE;
-  string label=(entry.side>0?"BULL ":"BEAR ")+MAEarlyGradeName(entry.grade)+"";
+  bool bull=entry.side>0;
+  bool muted=countertrend||!ranked||mark.ending!=MA_EARLY_WAVE_ACTIVE;
+  string label=(bull?"▲":"▼")+(ranked?" "+MAEarlyGradeName(entry.grade):"");
   string tip=EarlyTip(entry)+EarlyRangeTip(entry)+"\n"+(ranked?EarlyWaveProgress(mark):"観察");
-  color col=muted?(LightChart()?C'100,116,139':clrSilver):
-   entry.side>0?(LightChart()?C'0,115,65':clrLimeGreen):(LightChart()?C'175,40,60':clrTomato);
+  if(countertrend) tip+="\n逆行：判定時のM5確定雲と当日VWAPの両方が反対側";
+  color col=bull?(LightChart()?(muted?C'52,122,87':C'0,115,65'):(muted?C'103,175,120':clrLimeGreen)):
+   (LightChart()?(muted?C'157,71,76':C'175,40,60'):(muted?C'218,124,128':clrTomato));
 
-  double pad=MathMax(_Point*3,entry.atrBefore*.35);
+  double pad=MathMax(_Point*3,entry.atrBefore*.18);
   int bar=iBarShift(_Symbol,PERIOD_M1,entry.source,true);
   double price=entry.price;
-  if(bar>=0) price=entry.side>0?iLow(_Symbol,PERIOD_M1,bar)-pad:iHigh(_Symbol,PERIOD_M1,bar)+pad;
-  string token=IntegerToString(mark.eventIndex), id=prefix+"early.dot"+token;
-  ObjectCreate(0,id,OBJ_ARROW,0,entry.closed,price);
+  if(bar>=0) price=bull?iLow(_Symbol,PERIOD_M1,bar)-pad:iHigh(_Symbol,PERIOD_M1,bar)+pad;
+  string id=prefix+"early.dot"+IntegerToString(mark.eventIndex);
+  if(!ObjectCreate(0,id,OBJ_TEXT,0,entry.closed,price)) continue;
   ObjectSetInteger(0,id,OBJPROP_TIMEFRAMES,OBJ_PERIOD_M1);
-  ObjectSetInteger(0,id,OBJPROP_ARROWCODE,ranked?159:108);
+  ObjectSetInteger(0,id,OBJPROP_ANCHOR,bull?ANCHOR_UPPER:ANCHOR_LOWER);
   ObjectSetInteger(0,id,OBJPROP_COLOR,col);
-  ObjectSetInteger(0,id,OBJPROP_WIDTH,ranked?3:1);
+  ObjectSetInteger(0,id,OBJPROP_FONTSIZE,ranked?9:8);
   ObjectSetInteger(0,id,OBJPROP_SELECTABLE,false);
+  ObjectSetString(0,id,OBJPROP_FONT,"Segoe UI Symbol");
+  ObjectSetString(0,id,OBJPROP_TEXT,label);
   ObjectSetString(0,id,OBJPROP_TOOLTIP,tip);
-  SignalText("early"+token,entry.closed,price,label,col,tip,true);
   shown++;
  }
 }

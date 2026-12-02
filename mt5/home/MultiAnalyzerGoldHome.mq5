@@ -1,7 +1,7 @@
 #property copyright "Multi-Analyzer"
 #property link "https://yuzora-yu.github.io/Multi-Analyzer/"
-#property version "1.164"
-#property description "Multi-Analyzer MT5 1.0.0-home.13-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
+#property version "1.165"
+#property description "Multi-Analyzer MT5 1.0.0-home.14-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
 #property indicator_chart_window
 #property indicator_buffers 33
 #property indicator_plots 26
@@ -80,6 +80,7 @@ input bool ShowFrameDetails=false;
 input string InstanceName="default";
 input bool InitialEnvironment=false; // compact confirmed M5–D1 cloud and structure
 input bool InitialWeakZones=false;
+input bool InitialCountertrendEarly=false;
 double e20[],e50[],bm[],bu[],bl[];
 double r5[],r8[],r13[],r21[],r34[],r55[],r89[],r144[],exitBuy[],exitSell[],pBuy[],pSell[],turnBuy[],turnSell[];
 double cloud0a[],cloud0b[],cloud1a[],cloud1b[],cloud2a[],cloud2b[],cloud3a[],cloud3b[],cloud4a[],cloud4b[],cloud5a[],cloud5b[],cloud6a[],cloud6b[];
@@ -104,6 +105,7 @@ string morningCoverage="",sessionProfileQuality="前日M5の同期待ち";
 MADayEntry morningEntries[];
 MAMorningProfile sessionProfile;
 bool showEarly=true,earlyNotify=true;
+bool showCountertrendEarly=false;
 bool showRetired=true;
 bool showAllZoneFrames=false,showZoneLabels=true,showWeakZones=false;
 bool showPDisplayTrace=true,pDisplayDirty=false,pDisplayStoreOK=true,pDisplayStoreWritable=true,pDisplayNeedsPaint=false;
@@ -358,7 +360,7 @@ void Button(const string name,const string text,const int slot,const bool on,con
 }
 void Controls() {
  // Only the six primary controls are present while settings are collapsed.
- string hidden[]={"bb","ribbon","cloud","retired","frameScope","bandText","pDisplay","sessionVP","earlyNotify","earlyTest","environment","weakZones","morning","dayMap"};
+ string hidden[]={"bb","ribbon","cloud","retired","frameScope","bandText","pDisplay","sessionVP","earlyNotify","earlyTest","environment","weakZones","counterEarly","morning","dayMap"};
  for(int i=0;i<ArraySize(hidden);i++) ObjectDelete(0,prefix+hidden[i]);
  Button("early","初動",0,showEarly);Button("signals","P/EXIT",1,showSignals);Button("toggle","反転帯",2,showBands);
  Button("details","情報",3,showDetails);Button("settings",settingsOpen?"表示設定 −":"表示設定 ＋",4,settingsOpen,true);Button("export","AI保存",5,true,true);
@@ -369,6 +371,8 @@ void Controls() {
   Button("earlyNotify","初動通知",14,earlyNotify);Button("earlyTest","通知試験",15,false,true);
   Button("environment","上位足",16,showEnvironment);
   Button("weakZones","D帯",17,showWeakZones);
+  Button("counterEarly","逆行初動",18,showCountertrendEarly);
+  ObjectSetString(0,prefix+"counterEarly",OBJPROP_TOOLTIP,"M5確定雲と当日VWAPの両方に逆らうB/Cの表示。初期OFF。");
   ObjectSetString(0,prefix+"weakZones",OBJPROP_TOOLTIP,"ON: 形成ランクDも表示候補に追加。通常はC〜S。");
   ObjectSetString(0,prefix+"environment",OBJPROP_TOOLTIP,"M5・M15・H1・H4・D1の確定した雲と高安構造をチャート上部に表示。");
   ObjectSetString(0,prefix+"sessionVP",OBJPROP_TOOLTIP,"前日D1区間のM5を按分した固定分布。情報OFFでも表示。実注文数量ではありません。");
@@ -950,14 +954,14 @@ void Refresh(const bool force=false) {
  if(!ReadSessions()) {
   homeLive=false;dayMapReady=false;morningReady=false;sessionProfile.available=false;
   dayMapReady=false;ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;retryHistory=true;
-  Panel("MT5 1.0.0-home.13-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
+  Panel("MT5 1.0.0-home.14-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
  }
  bool live=TerminalInfoInteger(TERMINAL_CONNECTED) && SymbolInfoTick(_Symbol,tick) && ChartQuote(tick)>0 && TimeTradeServer()>=tick.time && TimeTradeServer()-tick.time<120;
  homeLive=live&&SessionOpen(TimeCurrent());
  if(!live || !SessionOpen(TimeCurrent())) {
   ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;lastM15=0;
   retryHistory=true;
-  Panel("MT5 1.0.0-home.13-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
+  Panel("MT5 1.0.0-home.14-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
  }
  datetime m=iTime(_Symbol,PERIOD_M15,1),h=iTime(_Symbol,PERIOD_H1,1),q=iTime(_Symbol,PERIOD_H4,1);
  datetime x=iTime(_Symbol,(ENUM_TIMEFRAMES)_Period,1),minute=iTime(_Symbol,PERIOD_M1,1);
@@ -1042,7 +1046,7 @@ void Refresh(const bool force=false) {
  bandState+="\n解消帯 "+(!showBands||!showRetired?"OFF":IntegerToString(retiredPainted)+"件 / 各足直近最大"+IntegerToString(RetiredZonesPerFrame)+"件・点線は解消時刻まで");
  if(zoneDrawError!="") holds+=zoneDrawError+"\n";
  BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);
- Panel("MT5 1.0.0-home.13-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
+ Panel("MT5 1.0.0-home.14-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
  ChartRedraw();
 }
 void SetPlots() {
@@ -1103,7 +1107,7 @@ void ExportAnalysis() {
  int file=FileOpen(name,FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);if(file==INVALID_HANDLE) {Print("Market export could not open local file");return;}
  string symbol=MAJsonEscape(_Symbol);
  MqlTick quote;ZeroMemory(quote);bool quoted=SymbolInfoTick(_Symbol,quote);
- FileWriteString(file,"{\"version\":\"1.0.0-home.13-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)TimeTradeServer())+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
+ FileWriteString(file,"{\"version\":\"1.0.0-home.14-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)TimeTradeServer())+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
  for(int s=0;s<ArraySize(weeklySessions);s++) {
   if(s>0) FileWriteString(file,",");
   FileWriteString(file,"{\"weekday\":"+IntegerToString(weeklySessions[s].weekday)+",\"startSeconds\":"+IntegerToString(weeklySessions[s].start)+",\"stopSeconds\":"+IntegerToString(weeklySessions[s].stop)+"}");
@@ -1171,6 +1175,7 @@ int OnInit() {
  showDetails=InitialDetails;settingsOpen=false;
  showEnvironment=GlobalVariableCheck(key+".env")?GlobalVariableGet(key+".env")>0:InitialEnvironment;
  showWeakZones=GlobalVariableCheck(key+".weakz")?GlobalVariableGet(key+".weakz")>0:InitialWeakZones;
+ showCountertrendEarly=GlobalVariableCheck(key+".ctEarly")?GlobalVariableGet(key+".ctEarly")>0:InitialCountertrendEarly;
  showAllZoneFrames=GlobalVariableCheck(key+".af")?GlobalVariableGet(key+".af")>0:InitialAllZoneFrames;
  showZoneLabels=GlobalVariableCheck(key+".zt")?GlobalVariableGet(key+".zt")>0:InitialZoneLabels;
  showMorning=InitialMorningMap; // old individual text-panel toggles do not gate the new information panel
@@ -1194,7 +1199,7 @@ int OnInit() {
  color colors[]={clrCyan,clrDeepSkyBlue,clrDodgerBlue,clrRoyalBlue,clrMediumPurple,clrViolet,clrOrange,clrOrangeRed,clrGold,clrGold,clrLimeGreen,clrTomato,clrAqua,clrDeepPink};
  for(int i=0;i<19;i++) {PlotIndexSetDouble(i,PLOT_EMPTY_VALUE,EMPTY_VALUE);if(i>=5) {PlotIndexSetString(i,PLOT_LABEL,labels[i-5]);PlotIndexSetInteger(i,PLOT_LINE_COLOR,colors[i-5]);PlotIndexSetInteger(i,PLOT_LINE_WIDTH,i>=13?2:1);if(i>=13) PlotIndexSetInteger(i,PLOT_ARROW,i<=14?159:i==16||i==18?234:233);}}
  IndicatorSetInteger(INDICATOR_DIGITS,_Digits);
- IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.13-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
+ IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.14-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
  ApplyPalette();Controls();SetPlots();
  EventSetTimer(2);Refresh(true);return INIT_SUCCEEDED;
 }
@@ -1222,6 +1227,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
  else if(sparam==prefix+"details") showDetails=!showDetails;
  else if(sparam==prefix+"environment") {showEnvironment=!showEnvironment;GlobalVariableSet(key+".env",showEnvironment?1:0);}
  else if(sparam==prefix+"weakZones") {showWeakZones=!showWeakZones;GlobalVariableSet(key+".weakz",showWeakZones?1:0);}
+ else if(sparam==prefix+"counterEarly") {showCountertrendEarly=!showCountertrendEarly;GlobalVariableSet(key+".ctEarly",showCountertrendEarly?1:0);}
  else if(sparam==prefix+"settings") settingsOpen=!settingsOpen;
  else if(sparam==prefix+"export") {ExportAnalysis();ObjectSetInteger(0,prefix+"export",OBJPROP_STATE,false);repaint=false;}
  else return;

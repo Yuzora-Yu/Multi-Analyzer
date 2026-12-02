@@ -2,7 +2,9 @@
 MqlRates earlyM1[],earlyM5[],earlyM15[],earlyH1[],earlyH4[];
 MAEarlyEvent earlyEvents[];
 #include "MAEarlyWaveView.mqh"
+#include "MAEarlyDisplayContext.mqh"
 MAEarlyWaveLabel earlyWaveLabels[];
+bool earlyCountertrend[];
 bool earlyReady=false,earlyDirty=true,earlyStoreOK=false;
 datetime earlyProcessed=0,earlyBaseline=0;
 int earlyLease=INVALID_HANDLE,earlyCopied=0;
@@ -63,6 +65,14 @@ bool EarlyRates(const ENUM_TIMEFRAMES tf,const int count,MqlRates &c[],string &n
  if(seed>0) {MqlRates suffix[];ArrayCopy(suffix,c,0,seed,n-seed);ArraySwap(c,suffix);}
  note=FrameName(tf)+" "+IntegerToString(ArraySize(c))+"本"+(seed>0?"・空白後再構築":"");return true;
 }
+bool EarlyHasSessionStart(const datetime first) {
+ MqlDateTime day;
+ if(!TimeToStruct(first,day)) return false;
+ long minute=(long)first%86400;
+ datetime from,to;
+ if(!SymbolInfoSessionTrade(_Symbol,(ENUM_DAY_OF_WEEK)day.day_of_week,0,from,to)) return minute==0;
+ return minute<=(long)from%86400;
+}
 void RecordEarlyEvents() {
  if(MQLInfoInteger(MQL_TESTER)||!EarlyPrepareDay()) return;
  datetime now=TimeTradeServer();MqlTick t;ZeroMemory(t);
@@ -112,6 +122,7 @@ void RefreshEarly(const bool force=false) {
  if(ready4) MAEarlyAddZones(earlyH4,14400,"H4",zones);
  MAEarlyAnalyze(earlyM1,rows,c5,ch,_Point,earlyEvents,zones);
  MABuildEarlyWaveView(earlyM1,rows,earlyEvents,earlyWaveLabels);
+ MAEarlyCountertrendFlags(earlyM1,c5,earlyEvents,EarlyHasSessionStart(earlyM1[0].time),earlyCountertrend);
  earlyReady=true;earlyProcessed=earlyM1[ArraySize(earlyM1)-1].time+60;earlyCopied=ArraySize(earlyM1);
  earlyQuality=note1+" / "+note5+" / "+note15+" / "+noteH+" / "+note4;earlyDirty=true;RecordEarlyEvents();RecordEarlyExits(rows);RefreshEarlyContinuity(true);
 }

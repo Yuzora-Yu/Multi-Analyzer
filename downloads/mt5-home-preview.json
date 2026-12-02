@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0-home.13-preview.1",
+  "version": "1.0.0-home.14-preview.1",
   "baseVersion": "1.1.0-preview.15",
-  "mqlVersion": "1.164",
+  "mqlVersion": "1.165",
   "channel": "home-preview",
-  "file": "MultiAnalyzerGoldHome-1.0.0-home.13-preview.1.zip",
-  "bytes": 567678,
-  "sha256": "a23cb238d7ada936fc19d7d45effdad3cd3436aa947786a210d0d18c8490337b",
-  "compiledSha256": "562e2657416d0f6716b1f05061c0bc71f368d61817c085c0b6dedfa1938b2078",
+  "file": "MultiAnalyzerGoldHome-1.0.0-home.14-preview.1.zip",
+  "bytes": 571735,
+  "sha256": "8f95167f5f1fad3d7ad0ea67fbb6376d88f4776e4dd1c49eff5a7105844274cf",
+  "compiledSha256": "de8625013838838c0c0c991eb71083336708b638f7167bb98bd3f7cec1b69e04",
   "compiler": {
     "errors": 0,
     "warnings": 0

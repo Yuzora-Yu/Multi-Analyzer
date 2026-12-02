@@ -121,3 +121,28 @@ test('simultaneous withdrawal records are all retained without cascading duplica
  events.reverse();assert.deepEqual(events.map((e,i)=>E.noticeRepresentative(events,i)),[true,false,false]);
  assert(E.noticeRepresentative([{side:1,closed:100,type:1,grade:2},{side:1,closed:100,type:3,grade:2}],0));
 });
+test('native countertrend display uses only known session VWAP and M5 at the signal close',()=>{
+ const vm=require('node:vm'),source=fs.readFileSync('mt5/home/MAEarlyDisplayContext.mqh','utf8');
+ const open=source.indexOf('{'),end=source.lastIndexOf('}');
+ const body=source.slice(open+1,end)
+  .replace(/\b(?:bool|int|datetime|double|MAEarlyEvent)\s+/g,'let ')
+  .replace(/\(double\)/g,'')
+  .replace(/\(long\)(bars\[i(?:-1)?\]\.time)\/86400/g,'Math.floor($1/86400)');
+ const ctx=vm.createContext({ArraySize:a=>a.length,ArrayResize:(a,n)=>{a.length=n;},ArrayInitialize:(a,x)=>a.fill(x)});
+ vm.runInContext('function flags(bars,m5,events,firstDayComplete,flags){'+body+'}',ctx);
+ const day=86400*10;
+ const bar=(time,close)=>({time,close,high:close+1,low:close-1,tick_volume:100});
+ const bars=[bar(day,100),bar(day+60,96),bar(day+120,94),bar(day+180,90),bar(day+960,91),
+  bar(day+86400,85),bar(day+86460,90),bar(day+86520,93)];
+ const m5=[{closed:day,cloud:-1},{closed:day+180,cloud:1},{closed:day+86400,cloud:1}];
+ const signal=(i,side,grade=1,type=1)=>({type,grade,side,source:bars[i].time,closed:bars[i].time+60,price:bars[i].close});
+ const events=[signal(1,1),signal(2,1),signal(3,1,2),signal(4,1),signal(6,-1,1,3),signal(7,-1)];
+ const input=JSON.stringify(events),out=[];
+ ctx.flags(bars,m5,events,true,out);
+ assert.deepEqual(out,[true,false,false,false,false,true]);
+ ctx.flags(bars,m5,events,false,out);
+ assert.deepEqual(out,[false,false,false,false,false,true]);
+ ctx.flags(bars,[],events,true,out);
+ assert.deepEqual(out,events.map(()=>false));
+ assert.equal(JSON.stringify(events),input);
+});
