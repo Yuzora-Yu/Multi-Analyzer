@@ -38,6 +38,57 @@ test('atomic checkpoint checksum, writer lease, scope isolation and failed write
  c.saveFailure=true;c.feed=b;c.RefreshTurn();assert(!c.turnUsable);assert.deepEqual(c.files.get(file),bytes);c.saveFailure=false;c.RefreshTurn();assert(c.turnUsable,c.turnStatus);
  c.FileClose(c.turnLease);const valid=Buffer.from(c.files.get(file));for(const bad of [valid.subarray(0,100),Buffer.concat([valid,Buffer.from('extra')]),Buffer.alloc(1048577),Buffer.from(valid)]){if(bad.length===valid.length)bad[200]^=1;const files=new Map([[file,bad]]),restart=load({files});restart.feed=b;restart.InitTurn();restart.RefreshTurn();assert(!restart.turnUsable);assert(!restart.turnStoreOK);assert.deepEqual(files.get(file),bad);}
 });
+function conflict(){
+ const c=load({seconds:300}),b=bars(2400,300);
+ c.feed=b.slice(0,1000);c.InitTurn();c.RefreshTurn();
+ c.feed=clone(b.slice(0,1050));c.feed[900].close+=.1;c.RefreshTurn();
+ assert.equal(c.turnFault,1);assert.equal(JSON.parse(c.TurnJson()).direction,null);
+ return {c,b,root:c.turnFile,original:Buffer.from(c.files.get(c.turnFile))};
+}
+test('an archived M5 conflict forks only after two clean post-checkpoint reads, without fake live switches',()=>{
+ const {c,b,root,original}=conflict();
+ c.feed=b.slice(0,1143);c.RefreshTurn();c.RefreshTurn();assert(!c.turnUsable);assert.equal(c.turnCandidate.length,0);
+ c.feed=b.slice(0,1300);c.RefreshTurn();assert(!c.turnUsable);
+ c.feed[1100].close+=.12;c.RefreshTurn();assert(!c.turnUsable,'revised replacement must wait');
+ c.feed[1100].tick_volume++;c.RefreshTurn();assert(c.turnUsable,c.turnStatus);
+ assert.equal(c.turnState.first,b[1000].time);assert.equal(c.turnState.count,300);
+ const next=c.turnFile;assert.notEqual(next,root);assert.deepEqual(c.files.get(root),original);
+ const duplicate=load({files:c.files,locks:c.locks,seconds:300});duplicate.InitTurn();assert.equal(duplicate.turnLease,-1);
+ c.PaintTurnLabels();const result=JSON.parse(c.TurnJson());
+ assert.equal(result.generation,1);assert.equal(result.parentFaultBarServerTime,b[900].time);
+ assert.equal(result.parentLastBarServerTime,b[999].time);assert.equal(result.faultBarServerTime,0);
+ assert.equal(result.attachmentBaselineServerTime,b[1299].time+300);
+ assert(result.records.length>0&&result.records.every(x=>x.firstRenderServerTime===null));
+ c.FileClose(c.turnLease);
+ const r=load({files:c.files,locks:c.locks,seconds:300});r.feed=b.slice(0,1400);r.InitTurn();r.RefreshTurn();
+ assert(r.turnUsable,r.turnStatus);assert.equal(r.turnFile,next);assert.equal(r.turnState.count,400);
+ assert.deepEqual(c.files.get(root),original);
+ r.feed[1370].close+=.02;r.RefreshTurn();assert(!r.turnUsable);
+ const archived=Buffer.from(c.files.get(next));r.feed=b.slice(0,1600);r.RefreshTurn();r.RefreshTurn();
+ assert.equal(r.turnGeneration,2);assert(r.turnUsable);assert.deepEqual(c.files.get(next),archived);assert.deepEqual(c.files.get(root),original);
+});
+test('old M5 fault beyond the pending-bar cap recovers from a fresh full window and refuses corrupted child',()=>{
+ const {c,root,original}=conflict();c.FileClose(c.turnLease);
+ const run=load({files:c.files,locks:c.locks,seconds:300});run.feed=bars(10500,300);run.InitTurn();
+ run.RefreshTurn();assert(!run.turnUsable);run.RefreshTurn();assert(run.turnUsable,run.turnStatus);
+ assert.equal(run.turnState.count,1000);assert.equal(run.turnState.first,run.feed[9500].time);
+ assert.deepEqual(c.files.get(root),original);run.FileClose(run.turnLease);
+ const damaged=c.files.get(run.turnFile);damaged[350]^=1;
+ const r=load({files:c.files,locks:c.locks,seconds:300});r.feed=run.feed;r.InitTurn();r.RefreshTurn();r.RefreshTurn();
+ assert(!r.turnStoreOK);assert(!r.turnUsable);assert.deepEqual(c.files.get(root),original);
+ assert.equal(c.files.get(run.turnFile),damaged);
+});
+test('partial, disconnected, moving, gapped or unwritable histories never replace the archived stream',()=>{
+ const {c,b,root,original}=conflict();
+ c.feed=b.slice(-999);c.RefreshTurn();c.RefreshTurn();assert(!c.turnCandidate.length);
+ c.feed=b.filter((_,i)=>i!==2280);c.RefreshTurn();c.RefreshTurn();assert(!c.turnCandidate.length);
+ c.feed=b.slice(0,2000);c.RefreshTurn();c.synced=false;c.RefreshTurn();assert(!c.turnCandidate.length);
+ c.synced=true;c.RefreshTurn();c.connected=false;c.RefreshTurn();assert(!c.turnCandidate.length);
+ c.connected=true;c.RefreshTurn();c.feed=b;c.RefreshTurn();assert(!c.turnUsable);
+ c.saveFailure=true;c.RefreshTurn();assert(!c.turnUsable);assert.equal(c.turnFile,root);assert.deepEqual(c.files.get(root),original);
+ c.saveFailure=false;c.RefreshTurn();c.RefreshTurn();assert(c.turnUsable,c.turnStatus);
+ assert.deepEqual(c.files.get(root),original);
+});
 test('integration renders and exports the stable stream, with canonical P/EXIT and compact UI preserved',()=>{
  const main=fs.readFileSync(path.join(__dirname,'../mt5/home/MultiAnalyzerGoldHome.mq5'),'utf8');assert(!main.includes('if(r.switched)'));assert.match(main,/FillTurnPlots\(total,time\)/);assert.match(main,/PaintTurnLabels\(\)/);assert(main.includes('"保持方向 上 (表示足)"'));assert(main.includes('\\"heldDirection\\":'));assert.match(main,/MATurnSelfTest\(\)/);assert.match(main,/InitTurn\(\)/);assert.match(main,/SaveTurn\(\);if\(turnLease/);
 });

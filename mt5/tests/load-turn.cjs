@@ -19,6 +19,7 @@ function translate(b){return b
 function load({files=new Map(),locks=new Set(),symbol='GOLD',seconds=60}={}){
  const handles=new Map();let handle=0;const c={files,locks,feed:[],connected:true,synced:true,saveFailure:false,chartSignals:true,makeState:state,makeRow:row,clone,
   turnState:state(),turnRows:[],turnFile:'',turnScope:'',turnStatus:'waiting',turnLease:-1,turnFault:0,turnFaultTime:0,turnRenderBaseline:0,turnUsable:false,turnDirty:false,turnStoreOK:true,
+  turnGeneration:0,turnParentLast:0,turnParentFault:0,turnCandidate:[],
   weeklySessions:[1],nativeGapChecks:0,showSignals:true,_Symbol:symbol,_Period:seconds,EMPTY_VALUE:Number.MAX_VALUE,INVALID_HANDLE:-1,
   FILE_READ:1,FILE_WRITE:2,FILE_BIN:4,FILE_ANSI:8,FILE_SHARE_READ:16,FILE_REWRITE:1,CP_UTF8:65001,WHOLE_ARRAY:-1,SEEK_SET:0,SEEK_END:2,CRYPT_HASH_SHA256:1,TERMINAL_CONNECTED:1,SERIES_SYNCHRONIZED:1,TIME_DATE:1,TIME_SECONDS:2,
   MathMax:Math.max,MathMin:Math.min,MathAbs:Math.abs,MathSin:Math.sin,MathCos:Math.cos,MathIsValidNumber:Number.isFinite,ArraySize:a=>a.length,
@@ -36,7 +37,7 @@ function load({files=new Map(),locks=new Set(),symbol='GOLD',seconds=60}={}){
   FileOpen:(p,flags)=>{if(c.saveFailure&&p.endsWith('.tmp'))return -1;if(p.endsWith('.lease')&&locks.has(p))return -1;if(!(flags&2)&&!files.has(p))return -1;if(flags&2&&!(flags&1)||!files.has(p))files.set(p,Buffer.alloc(0));if(p.endsWith('.lease'))locks.add(p);handles.set(++handle,{p,pos:0});return handle;},
   FileClose:h=>{const f=handles.get(h);if(f?.p.endsWith('.lease'))locks.delete(f.p);handles.delete(h);},FileFlush:()=>{},FileSize:h=>files.get(handles.get(h).p).length,
   FileSeek:(h,pos,from)=>{const f=handles.get(h);f.pos=from===2?files.get(f.p).length+pos:pos;return true;},
-  FileMove:(a,_,b)=>{files.set(b,Buffer.from(files.get(a)));files.delete(a);return true;},
+  FileMove:(a,_,b,flags)=>{if(files.has(b)&&!(flags&1))return false;files.set(b,Buffer.from(files.get(a)));files.delete(a);return true;},
   SignalText:()=>true,BuyColor:()=>1,SellColor:()=>2,turnBuy:[],turnSell:[],
  };
  function write(h,data){const f=handles.get(h);const old=files.get(f.p),end=f.pos+data.length,next=Buffer.alloc(Math.max(old.length,end));old.copy(next);data.copy(next,f.pos);files.set(f.p,next);f.pos=end;return data.length;}

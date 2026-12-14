@@ -8,6 +8,10 @@ string turnFile="",turnScope="",turnStatus="履歴待ち";
 int turnLease=INVALID_HANDLE,turnFault=0;
 datetime turnFaultTime=0,turnRenderBaseline=0;
 bool turnUsable=false,turnDirty=false,turnStoreOK=true;
+// One root lease protects all generations of this symbol and timeframe.
+int turnGeneration=0;
+datetime turnParentLast=0,turnParentFault=0;
+MqlRates turnCandidate[];
 string TurnDigest(const uchar &bytes[]) {
  uchar keyBytes[],digest[];if(CryptEncode(CRYPT_HASH_SHA256,bytes,keyBytes,digest)!=32) return "";
  string out="";for(int i=0;i<32;i++) out+=StringFormat("%02X",digest[i]);return out;
@@ -25,7 +29,7 @@ bool TurnStateValid(const MATurnState &s,const MATurnRow &rows[]) {
  }
  return true;
 }
-bool LoadTurn() {
+bool LoadTurn(const datetime after) {
  if(!FileIsExist(turnFile)) return true;
  int f=FileOpen(turnFile,FILE_READ|FILE_BIN|FILE_ANSI|FILE_SHARE_READ,0,CP_UTF8);if(f==INVALID_HANDLE) return false;
  long length=(long)FileSize(f);if(length<124||length>1048576) {FileClose(f);return false;}
@@ -40,19 +44,18 @@ bool LoadTurn() {
  if(ok) {
   ok=FileReadStruct(f,restored)==(uint)ss;ArrayResize(rows,n);
   for(int i=0;i<n&&ok;i++) ok=FileReadStruct(f,rows[i])==(uint)rs;
-  ok=ok&&TurnStateValid(restored,rows)&&((fault==0&&faultAt==0)||(fault==1&&faultAt>0));
+  ok=ok&&TurnStateValid(restored,rows)&&restored.first>after&&((fault==0&&faultAt==0)||(fault==1&&faultAt>0));
  }
  FileClose(f);if(!ok) return false;
  turnState=restored;ArraySwap(turnRows,rows);turnFault=fault;turnFaultTime=faultAt;return true;
 }
-bool SaveTurn() {
- if(!turnDirty) return turnStoreOK;
- if(turnLease==INVALID_HANDLE||ArraySize(turnRows)==0) return false;
- string temp=turnFile+".tmp";int f=FileOpen(temp,FILE_WRITE|FILE_BIN|FILE_ANSI,0,CP_UTF8);
- if(f==INVALID_HANDLE) {turnStoreOK=false;return false;}
- bool ok=FileWriteInteger(f,0x4D545531)==4&&FileWriteInteger(f,sizeof(MATurnState))==4&&FileWriteInteger(f,sizeof(MATurnRow))==4&&FileWriteInteger(f,ArraySize(turnRows))==4&&FileWriteInteger(f,turnFault)==4&&FileWriteLong(f,(long)turnFaultTime)==8&&FileWriteString(f,turnScope)==64;
- ok=ok&&FileWriteStruct(f,turnState)==sizeof(MATurnState);
- for(int i=0;i<ArraySize(turnRows)&&ok;i++) ok=FileWriteStruct(f,turnRows[i])==sizeof(MATurnRow);
+bool WriteTurnCheckpoint(const string path,const string scope,const MATurnState &s,const MATurnRow &rows[],const int fault,const datetime at,const bool replace) {
+ if(turnLease==INVALID_HANDLE||ArraySize(rows)==0) return false;
+ string temp=path+".tmp";int f=FileOpen(temp,FILE_WRITE|FILE_BIN|FILE_ANSI,0,CP_UTF8);
+ if(f==INVALID_HANDLE) return false;
+ bool ok=FileWriteInteger(f,0x4D545531)==4&&FileWriteInteger(f,sizeof(MATurnState))==4&&FileWriteInteger(f,sizeof(MATurnRow))==4&&FileWriteInteger(f,ArraySize(rows))==4&&FileWriteInteger(f,fault)==4&&FileWriteLong(f,(long)at)==8&&FileWriteString(f,scope)==64;
+ ok=ok&&FileWriteStruct(f,s)==sizeof(MATurnState);
+ for(int i=0;i<ArraySize(rows)&&ok;i++) ok=FileWriteStruct(f,rows[i])==sizeof(MATurnRow);
  FileFlush(f);FileClose(f);
  if(ok) {
   f=FileOpen(temp,FILE_READ|FILE_BIN);ok=f!=INVALID_HANDLE;
@@ -62,30 +65,102 @@ bool SaveTurn() {
    if(ok) {f=FileOpen(temp,FILE_READ|FILE_WRITE|FILE_BIN);ok=f!=INVALID_HANDLE;if(ok) {FileSeek(f,0,SEEK_END);ok=FileWriteArray(f,digest,0,32)==32;FileFlush(f);FileClose(f);}}
   }
  }
- if(ok) ok=FileMove(temp,0,turnFile,FILE_REWRITE);
+ return ok&&FileMove(temp,0,path,replace?FILE_REWRITE:0);
+}
+bool SaveTurn() {
+ if(!turnDirty) return turnStoreOK;
+ bool ok=WriteTurnCheckpoint(turnFile,turnScope,turnState,turnRows,turnFault,turnFaultTime,true);
  turnStoreOK=ok;if(ok) turnDirty=false;else turnUsable=false;return ok;
 }
+string TurnChildScope() {
+ string childKey=turnScope+"|after-conflict|"+IntegerToString((long)turnFaultTime)+"|"+IntegerToString((long)turnState.last);
+ uchar bytes[];int n=StringToCharArray(childKey,bytes,0,WHOLE_ARRAY,CP_UTF8);
+ if(n<2) return "";
+ ArrayResize(bytes,n-1);return TurnDigest(bytes);
+}
+string TurnPath(const string scope) {return "MultiAnalyzerGold/HeldDirection/"+scope+".bin";}
+bool OpenTurnChild(const string scope) {
+ datetime priorLast=turnState.last,priorFault=turnFaultTime;
+ string priorScope=turnScope;
+ turnFile=TurnPath(scope);turnScope=scope;
+ if(!FileIsExist(turnFile)||!LoadTurn(priorLast)||turnState.first<=priorLast) {
+  turnScope=priorScope;turnFile=TurnPath(priorScope);
+  turnStoreOK=false;turnStatus="保持方向: 新しい履歴の検証失敗・原本保護中";return false;
+ }
+ turnGeneration++;turnParentLast=priorLast;turnParentFault=priorFault;
+ return true;
+}
 void InitTurn() {
+ turnGeneration=0;turnParentLast=0;turnParentFault=0;ArrayResize(turnCandidate,0);
  MATurnReset(turnState);ArrayResize(turnRows,0);turnUsable=false;turnDirty=false;turnStoreOK=true;turnFault=0;turnFaultTime=0;turnRenderBaseline=0;
  string identity="held-direction-v1|"+_Symbol+"|"+IntegerToString(PeriodSeconds());uchar bytes[];int n=StringToCharArray(identity,bytes,0,WHOLE_ARRAY,CP_UTF8);ArrayResize(bytes,MathMax(0,n-1));turnScope=TurnDigest(bytes);
  FolderCreate("MultiAnalyzerGold");FolderCreate("MultiAnalyzerGold/HeldDirection");
  if(StringLen(turnScope)!=64) {turnStoreOK=false;turnStatus="保持方向: 識別子生成失敗";return;}
- turnFile="MultiAnalyzerGold/HeldDirection/"+turnScope+".bin";
+ turnFile=TurnPath(turnScope);
  turnLease=FileOpen(turnFile+".lease",FILE_READ|FILE_WRITE|FILE_BIN);
  if(turnLease==INVALID_HANDLE) {turnStoreOK=false;turnStatus="保持方向: 同一銘柄・時間足を別チャートが使用中";return;}
- if(!LoadTurn()) {turnStoreOK=false;turnStatus="保持方向: 保存状態の照合失敗（原本保持・自動再初期化なし）";}
+ if(!LoadTurn(0)) {turnStoreOK=false;turnStatus="保持方向: 保存状態の照合失敗（原本保持・自動再初期化なし）";return;}
+ while(turnFault!=0) {
+  string child=TurnChildScope();
+  if(StringLen(child)!=64||turnGeneration>=32) {turnStoreOK=false;turnStatus="保持方向: 履歴の世代照合を保留";return;}
+  if(!FileIsExist(TurnPath(child))) break;
+  if(!OpenTurnChild(child)) return;
+ }
 }
 void AppendTurn(const MATurnRow &r) {
  int n=ArraySize(turnRows);if(n==2048) {for(int i=1;i<n;i++) turnRows[i-1]=turnRows[i];n--;}
  ArrayResize(turnRows,n+1);turnRows[n]=r;turnDirty=true;
 }
+string TurnReadyText() {
+ return "保持方向 "+FrameName(_Period)+" "+Arrow(turnState.direction)+(turnGeneration>0?" / 履歴不一致後の新系列 #"+IntegerToString(turnGeneration):" / 起点固定")+" / 初動とは別";
+}
+// A revision closes the original stream permanently. Start a separate stream
+// only on later, non-overlapping bars, after matching two complete reads.
+void CheckTurnRecovery(const datetime latest) {
+ turnStatus="保持方向: 履歴不一致 "+TimeToString(turnFaultTime)+" / 旧記録保護・新しい確定履歴待ち";
+ MqlRates c[];ArraySetAsSeries(c,false);
+ int n=CopyRates(_Symbol,_Period,1,1000,c);
+ if(n!=1000||!MAValid(c)||c[n-1].time!=latest||!SeriesInfoInteger(_Symbol,_Period,SERIES_SYNCHRONIZED)) {
+  ArrayResize(turnCandidate,0);return;
+ }
+ int savedChecks=nativeGapChecks,start=NativeHistoryStart(c,PeriodSeconds());nativeGapChecks=savedChecks;
+ int first=0;
+ while(first<n&&c[first].time<=turnState.last) first++;
+ if(start<0||start>first||n-first<144||iTime(_Symbol,_Period,1)!=latest) {
+  ArrayResize(turnCandidate,0);return;
+ }
+ bool same=ArraySize(turnCandidate)==n;
+ for(int i=first;i<n&&same;i++) same=MATurnSame(turnCandidate[i],c[i]);
+ if(!same) {
+  ArraySwap(turnCandidate,c);turnStatus="保持方向: 旧記録保護・新系列の確定足を再照合中";return;
+ }
+ ArrayResize(turnCandidate,0);
+ string child=TurnChildScope();
+ if(StringLen(child)!=64||turnGeneration>=32||FileIsExist(TurnPath(child))) {
+  turnStatus="保持方向: 新系列の識別子を確認できず保留";return;
+ }
+ MATurnState fresh;MATurnReset(fresh);MATurnRow history[];ArrayResize(history,n-first);
+ for(int i=first;i<n;i++) {
+  MATurnRow row;if(!MATurnStep(fresh,c[i],row)) return;
+  history[i-first]=row;
+ }
+ if(!TurnStateValid(fresh,history)||!TerminalInfoInteger(TERMINAL_CONNECTED)||
+    !SeriesInfoInteger(_Symbol,_Period,SERIES_SYNCHRONIZED)||iTime(_Symbol,_Period,1)!=latest) return;
+ if(!WriteTurnCheckpoint(TurnPath(child),child,fresh,history,0,0,false)) {
+  turnStatus="保持方向: 新系列の保存待ち・旧記録保護中";return;
+ }
+ if(!OpenTurnChild(child)) return;
+ turnRenderBaseline=latest+PeriodSeconds();
+ turnUsable=turnFault==0&&turnState.last==latest;
+ if(turnUsable) turnStatus=TurnReadyText();
+}
 void RefreshTurn() {
  turnUsable=false;
  if(turnLease==INVALID_HANDLE||(!turnStoreOK&&!turnDirty)) return;
  if(turnDirty&&!SaveTurn()) {turnStatus="保持方向: 状態保存待ち";return;}
- if(turnFault!=0) {turnStatus="保持方向: 業者OHLC改訂を検知 "+TimeToString(turnFaultTime)+" / 元記録保持・新規切替保留";return;}
- if(!TerminalInfoInteger(TERMINAL_CONNECTED)||ArraySize(weeklySessions)==0||!SeriesInfoInteger(_Symbol,_Period,SERIES_SYNCHRONIZED)) {turnStatus="保持方向: 接続・履歴同期待ち";return;}
- datetime latest=iTime(_Symbol,_Period,1);if(latest<=0||latest+PeriodSeconds()>TimeCurrent()) return;
+ if(!TerminalInfoInteger(TERMINAL_CONNECTED)||ArraySize(weeklySessions)==0||!SeriesInfoInteger(_Symbol,_Period,SERIES_SYNCHRONIZED)) {ArrayResize(turnCandidate,0);turnStatus="保持方向: 接続・履歴同期待ち";return;}
+ datetime latest=iTime(_Symbol,_Period,1);if(latest<=0||latest+PeriodSeconds()>TimeCurrent()) {ArrayResize(turnCandidate,0);turnStatus="保持方向: 足時刻確認待ち";return;}
+ if(turnFault!=0) {CheckTurnRecovery(latest);return;}
  if(turnRenderBaseline==0) turnRenderBaseline=latest+PeriodSeconds();
  int want=1000;
  if(turnState.count>0) {
@@ -109,13 +184,13 @@ void RefreshTurn() {
    if(turnFault!=0) break;
    if(old>=retained||!MATurnSame(turnRows[old].bar,c[i])) {turnFault=1;turnFaultTime=c[i].time;break;}old++;
   }
-  if(turnFault!=0) {turnDirty=true;SaveTurn();turnStatus="保持方向: 業者OHLC改訂検知・原本を保持して保留";return;}
+  if(turnFault!=0) {turnDirty=true;SaveTurn();turnStatus="保持方向: 履歴不一致・原本を保持して保留";return;}
   if(checkpoint<0||start>checkpoint) {turnStatus="保持方向: 履歴空白の解消待ち（自動起点変更なし）";return;}
   next=checkpoint+1;
  } else if(n-start<144) {turnStatus="保持方向: 空白後144本の準備待ち";return;}
  for(int i=next;i<n;i++) {MATurnRow r;if(!MATurnStep(turnState,c[i],r)) {turnStatus="保持方向: 逐次計算を保留";return;}AppendTurn(r);}
  if(!SaveTurn()) {turnStatus="保持方向: 状態保存待ち";return;}
- turnUsable=turnState.last==latest;turnStatus="保持方向 "+FrameName(_Period)+" "+Arrow(turnState.direction)+" / 起点固定 / 初動とは別";
+ turnUsable=turnState.last==latest;turnStatus=TurnReadyText();
 }
 void RememberTurn(const int index) {
  if(!turnUsable||!showSignals||index<0||index>=ArraySize(turnRows)) return;
@@ -142,7 +217,7 @@ void FillTurnPlots(const int total,const datetime &time[]) {
  SaveTurn();
 }
 string TurnJson() {
- string out="{\"version\":\"held-direction-v1\",\"frame\":\""+FrameName(_Period)+"\",\"seconds\":"+IntegerToString(PeriodSeconds())+",\"ready\":"+JBool(turnUsable)+",\"status\":\""+MAJsonEscape(turnStatus)+"\",\"persisted\":"+JBool(turnState.count>0&&turnStoreOK&&!turnDirty)+",\"seedBarServerTime\":"+IntegerToString((long)turnState.first)+",\"processedBars\":"+IntegerToString(turnState.count)+",\"lastBarServerTime\":"+IntegerToString((long)turnState.last)+",\"direction\":"+IntegerToString(turnState.direction)+",\"attachmentBaselineServerTime\":"+IntegerToString((long)turnRenderBaseline)+",\"retentionBars\":2048,\"faultBarServerTime\":"+IntegerToString((long)turnFaultTime)+",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC; UTC=PC_TIMEGMT_NOT_INDEPENDENTLY_VERIFIED\",\"meaning\":\"HELD_DIRECTION_NOT_INITIAL_REVERSAL; P_EXIT_RETAIN_LEGACY_ROLLING_CALCULATION; BOOTSTRAP_NOT_A_SWITCH; FIRST_RENDER_PASS_NOT_VIEWING_PROOF; NULL_OBSERVATION_IS_UNKNOWN\",\"records\":[";
+ string out="{\"version\":\"held-direction-v1\",\"frame\":\""+FrameName(_Period)+"\",\"seconds\":"+IntegerToString(PeriodSeconds())+",\"ready\":"+JBool(turnUsable)+",\"status\":\""+MAJsonEscape(turnStatus)+"\",\"persisted\":"+JBool(turnState.count>0&&turnStoreOK&&!turnDirty)+",\"seedBarServerTime\":"+IntegerToString((long)turnState.first)+",\"processedBars\":"+IntegerToString(turnState.count)+",\"lastBarServerTime\":"+IntegerToString((long)turnState.last)+",\"direction\":"+(turnUsable?IntegerToString(turnState.direction):"null")+",\"streamId\":\""+turnScope+"\",\"generation\":"+IntegerToString(turnGeneration)+",\"parentLastBarServerTime\":"+IntegerToString((long)turnParentLast)+",\"parentFaultBarServerTime\":"+IntegerToString((long)turnParentFault)+",\"attachmentBaselineServerTime\":"+IntegerToString((long)turnRenderBaseline)+",\"retentionBars\":2048,\"faultBarServerTime\":"+IntegerToString((long)turnFaultTime)+",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC; UTC=PC_TIMEGMT_NOT_INDEPENDENTLY_VERIFIED\",\"meaning\":\"HELD_DIRECTION_NOT_INITIAL_REVERSAL; P_EXIT_RETAIN_LEGACY_ROLLING_CALCULATION; BOOTSTRAP_NOT_A_SWITCH; FIRST_RENDER_PASS_NOT_VIEWING_PROOF; NULL_OBSERVATION_IS_UNKNOWN\",\"records\":[";
  bool comma=false;
  for(int i=0;i<ArraySize(turnRows);i++) {
   MATurnRow r=turnRows[i];if(!r.switched&&!r.bootstrap) continue;if(comma) out+=",";comma=true;

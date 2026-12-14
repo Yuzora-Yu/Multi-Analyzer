@@ -18,6 +18,14 @@ Each update compares overlapping retained OHLC with the terminal's confirmed bar
 
 An unexplained new history gap, missing checkpoint bar, more than 8,192 pending bars, unsynchronized history, corrupt/unknown checkpoint or failed write holds this layer. A temporarily missing gap may recover when the complete native history arrives. Corruption and OHLC conflicts do not automatically reset or delete the original. Any deliberate new seed is a new stream and must be identified as such; do not erase the original to report a better history.
 
+## Resuming after a recorded conflict (home.16)
+
+Only a validated checkpoint with a recorded history conflict is eligible. The old stream ends at its recorded last bar. The conflict flag can mean an OHLC change, insertion or missing bar. It does not identify the cause. The original scope, bytes and render history are kept. The root writer lease applies across all generations.
+
+On two synchronized reads of the latest 1,000 closed bars, the successor candidate must contain at least 144 bars strictly after the old last bar. Both reads must agree on all candidate timestamps and OHLC. Unknown gaps in the candidate, failed synchronization, a changing latest bar or partial reads postpone recovery. Volume and spread do not participate. A new generation starts from this independently validated suffix with a fresh recurrence and render baseline. Its first checkpoint is written under a separate SHA256 identity derived from the parent's scope, conflict time and last bar, without overwriting an existing file. It is read back before use. Later starts follow validated children under the same lease, up to 32 generations. Damaged checkpoints remain on hold.
+
+The panel labels the active generation. The export adds `streamId`, `generation`, `parentLastBarServerTime` and `parentFaultBarServerTime`. An unavailable live direction is `null`. Historical changes reconstructed at initialization never receive backdated render stamps. The intervening period is not a continuous observed history.
+
 ## Rendering and AI export
 
 `heldDirection` in AI exports identifies this stream separately from the unchanged rolling-window `frames[].bars[].direction` used by legacy P calculations. It includes timeframe, confirmed source time, fixed seed, processed count, status/persistence, genuine changes and bootstrap records, with their original source close and marker anchor.
