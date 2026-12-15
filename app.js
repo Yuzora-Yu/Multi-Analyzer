@@ -36,6 +36,7 @@
 
   const state = {
     instrumentId: 'gold',
+    hideMarkerLabels: false,
     tf: Object.hasOwn(TF, INITIAL_PARAMS.get('tf')) ? INITIAL_PARAMS.get('tf') : '15m',
     data: { exec: [], m15: [], h1: [], h4: [] },
     analysis: null,
@@ -571,7 +572,7 @@
     state.chart = LightweightCharts.createChart(container, {
       width: initialWidth,
       height: initialHeight,
-      layout: { background: { color: '#0c1117' }, textColor: '#718096', fontFamily: 'JetBrains Mono' },
+      layout: { background: { color: '#0c1117' }, textColor: '#a5b5ca', fontFamily: '"JetBrains Mono", "Segoe UI", sans-serif' },
       grid: { vertLines: { color: '#141d27' }, horzLines: { color: '#141d27' } },
       rightPriceScale: { borderColor: '#263140', scaleMargins: { top: .10, bottom: .16 } },
       timeScale: { borderColor: '#263140', timeVisible: true, secondsVisible: false, rightOffset: 6, barSpacing: 8, lockVisibleTimeRangeOnResize: true },
@@ -711,9 +712,11 @@
   function renderChartMarkerLabels() {
     if(!state.chart||!state.candleSeries||!state.flowCanvas)return;
     const scale=state.chart.timeScale(),ctx=state.flowCanvas.getContext('2d');
-    ctx.font='12px JetBrains Mono';
+    ctx.font='12px "JetBrains Mono", "Segoe UI", sans-serif';
     const display=window.MultiAnalyzerEvidence.groupExitLabels(state.chartMarkers||[],state.analysis?.exec);
-    const markers=window.MultiAnalyzerEvidence.viewportLabels(display,time=>scale.timeToCoordinate(time),scale.width(),text=>ctx.measureText(text).width);
+    const markers=state.hideMarkerLabels
+      ? display.map(marker=>({...marker,text:''}))
+      : window.MultiAnalyzerEvidence.viewportLabels(display,time=>scale.timeToCoordinate(time),scale.width(),text=>ctx.measureText(text).width);
     const key=JSON.stringify(markers);
     if(key===state.markerLayoutKey)return;
     state.markerLayoutKey=key;
@@ -1294,6 +1297,18 @@
     setTimeout(scheduleChartResize, 240);
   }
 
+  // Only filter the rendered sections. Retain live updates, open details
+  // and the independent checkpoint warnings in every view.
+  function setZoneView(view) {
+    qsa('[data-zone-view]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.zoneView === view));
+    });
+    qsa('[data-zone-section]').forEach(section => {
+      section.hidden = view !== 'all' && section.dataset.zoneSection !== view;
+    });
+    $('zonePage').scrollTop = 0;
+  }
+
   function syncInsightLayout() {
     const mobile = window.matchMedia('(max-width: 1024px)').matches;
     const panel = $('insightPanel');
@@ -1343,7 +1358,13 @@
       applyChartRange();state.redrawFlow?.();
     });
     $('markerExplanations').addEventListener('toggle',scheduleChartResize);
+    state.hideMarkerLabels = !$('markerLabels').checked;
+    $('markerLabels').addEventListener('change', event => {
+      state.hideMarkerLabels = !event.currentTarget.checked;
+      renderChartMarkerLabels();
+    });
     qsa('[data-insight-tab]').forEach(button => button.addEventListener('click', () => setInsightTab(button.dataset.insightTab)));
+    qsa('[data-zone-view]').forEach(button => button.addEventListener('click', () => setZoneView(button.dataset.zoneView)));
     $('insightToggle').addEventListener('click', toggleInsightSheet);
     window.addEventListener('resize', scheduleChartResize, { passive: true });
     window.addEventListener('orientationchange', () => setTimeout(scheduleChartResize, 180), { passive: true });

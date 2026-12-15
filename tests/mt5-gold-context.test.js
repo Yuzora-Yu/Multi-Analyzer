@@ -99,7 +99,7 @@ test('manual MQL export adds exactly 14 native closed frames and rejects incompl
     .replaceAll('(long)','');
   const seconds=k=>({M:60,H:3600,W:604800}[k[0]]*Number(k.slice(1)));
   const offset=2, cutoff=day+7, ctx={
-    HistoryBars:1000,nativeGapChecks:7,weeklySessions:[{}],_Symbol:'GOLD',TERMINAL_CONNECTED:1,SERIES_SYNCHRONIZED:2,
+    aiAutomaticWrite:false,HistoryBars:1000,nativeGapChecks:7,weeklySessions:[{}],_Symbol:'GOLD',TERMINAL_CONNECTED:1,SERIES_SYNCHRONIZED:2,
     PeriodSeconds:seconds,MathMin:Math.min,ArraySize:a=>a.length,FrameName:String,IntegerToString:String,
     TerminalInfoInteger:()=>true,SeriesInfoInteger:()=>true,MAValid:()=>true,ArraySetAsSeries:()=>{},
     iTime:(s,k,shift)=>{assert.equal(shift,1);return cutoff-7-seconds(k);},
@@ -127,5 +127,8 @@ test('manual MQL export adds exactly 14 native closed frames and rejects incompl
   assert.equal(JSON.parse(ctx.ExtraFrameJson('M4',cutoff)).ready,false);
   assert.equal(ctx.nativeGapChecks,7);
   ctx.gap=0;ctx.SeriesInfoInteger=()=>false;
+  assert.equal(JSON.parse(ctx.ExtraFrameJson('W1',cutoff)).ready,false);
+  ctx.aiAutomaticWrite=true;ctx.AiCachedBars=()=>143;
+  ctx.CopyRates=()=>assert.fail('must not request uncached history for an automatic save');
   assert.equal(JSON.parse(ctx.ExtraFrameJson('W1',cutoff)).ready,false);
 });

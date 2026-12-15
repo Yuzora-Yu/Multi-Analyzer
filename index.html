@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=zone-importance1-session-vwap">
+  <link rel="stylesheet" href="styles.css?v=workspace-home21">
   <script defer src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
   <script defer src="market-feed.js?v=4.3.3-session"></script>
   <script defer src="price-basis.js?v=1"></script>
@@ -39,7 +39,7 @@
   <script defer src="chart-evidence.js?v=4.3.4-exit-layout1"></script>
   <script defer src="marker-details.js?v=3-exit-blue"></script>
   <script defer src="demo-panel.js?v=4-pending-window"></script>
-  <script defer src="app.js?v=4.3.5-session-vwap"></script>
+  <script defer src="app.js?v=4.3.5-home21"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -56,6 +56,15 @@
         <button class="instrument-tab active" data-instrument="gold" type="button">GOLD / USD</button>
       </nav>
 
+      <nav class="workspace-modes" aria-label="分析画面と保存">
+        <button id="focusMode" class="ghost-button" type="button" aria-pressed="false">チャート集中</button>
+        <button id="reviewOpen" title="時間足比較・AI保存" class="primary-button" type="button">比較・AI保存</button>
+        <a id="asiaForecastLink" class="ghost-button" href="forecast.html" target="_blank" rel="noopener">アジア予想</a>
+        <a class="ghost-button mt5-link" href="mt5.html#home" aria-label="XM向け MT5最新版をダウンロード" title="XM向け MT5最新版と導入手順">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+          MT5 最新版
+        </a>
+      </nav>
 
       <div class="header-actions">
         <div class="connection-pill"><span id="connectionDot" class="status-dot pending"></span><span id="connectionText">接続準備中</span></div>
@@ -65,25 +74,11 @@
       </div>
     </header>
 
-    <nav class="workspace-modes" aria-label="分析画面と保存">
-      <button id="focusMode" class="ghost-button" type="button" aria-pressed="false">チャート集中</button>
-      <button id="reviewOpen" class="primary-button" type="button">時間足比較・AI保存</button>
-      <a id="asiaForecastLink" class="ghost-button" href="forecast.html" target="_blank" rel="noopener">アジア予想 ↗</a>
-      <button id="chartBands" class="ghost-button" type="button" aria-pressed="true" aria-label="ボリンジャーバンド表示" title="BB（20期間・±2σ）を表示・非表示">BB</button>
-      <button id="chartReversal" class="ghost-button" type="button" aria-pressed="true" aria-label="SMC・反転候補帯の表示" title="SMCの帯と反転候補帯をまとめて表示・非表示">反転帯</button>
-      <label class="history-control vwap-control"><select id="chartVwap" aria-label="VWAPの表示" title="Bybitの取得済み確定足と出来高で計算。日次はUTC 0時（日本時間9時）を境に、直近2日分を表示します。">
-        <option value="day">日次VWAP (UTC)</option>
-        <option value="rolling">ローリングVWAP</option>
-        <option value="off">VWAP非表示</option>
-      </select></label>
-      <a class="ghost-button" href="mt5.html#home">XM向け MT5最新版 ↓</a>
-      <span>15分＝共通判定 ／ 1分・5分＝タイミング ／ 1H・4H・日足＝環境</span>
-    </nav>
     <main class="terminal-main">
       <section class="chart-stage panel" aria-label="マーケット分析画面">
         <div class="chart-toolbar">
           <div class="chart-title-block">
-            <span class="eyebrow">LIVE MARKET MAP</span>
+            <span class="eyebrow">MARKET MAP</span>
             <h1 id="chartTitle">GOLD / 15m</h1>
           </div>
 
@@ -93,12 +88,12 @@
           </div>
 
           <div class="timeframes" role="group" aria-label="執行時間足">
-            <button data-tf="1m" type="button">1m</button>
-            <button data-tf="5m" type="button">5m</button>
-            <button data-tf="15m" class="active" type="button">15m</button>
-            <button data-tf="1h" type="button">1H</button>
-            <button data-tf="4h" type="button">4H</button>
-            <button data-tf="1d" type="button">日足</button>
+            <button data-tf="1m" type="button" title="1分足・タイミング">1m</button>
+            <button data-tf="5m" type="button" title="5分足・タイミング">5m</button>
+            <button data-tf="15m" class="active" type="button" title="15分足・共通判定">15m</button>
+            <button data-tf="1h" type="button" title="1時間足・環境">1H</button>
+            <button data-tf="4h" type="button" title="4時間足・環境">4H</button>
+            <button data-tf="1d" type="button" title="日足・環境">日足</button>
           </div>
 
           <label class="history-control">表示 <select id="chartRange" aria-label="チャート表示本数"><option value="60">60本</option><option value="90">90本</option><option value="140">140本</option><option value="300" selected>300本</option><option value="0">全履歴</option></select><span id="historyCount"></span></label>
@@ -120,22 +115,30 @@
               <button id="chartZoomOut" type="button" aria-label="チャートを縮小">−</button>
               <button id="chartZoomIn" type="button" aria-label="チャートを拡大">＋</button>
               <button id="chartReset" type="button">最新へ</button>
-              <span>2本指で拡大・縮小</span>
+              <div class="chart-layers" role="group" aria-label="チャートの表示設定">
+                <button id="chartBands" class="ghost-button" type="button" aria-pressed="true" aria-label="ボリンジャーバンド表示" title="BB（20期間・±2σ）を表示・非表示">BB</button>
+                <button id="chartReversal" class="ghost-button" type="button" aria-pressed="true" aria-label="SMC・反転候補帯の表示" title="SMCの帯と反転候補帯をまとめて表示・非表示">反転帯</button>
+                <label class="history-control vwap-control"><select id="chartVwap" aria-label="VWAPの表示" title="Bybitの取得済み確定足と出来高で計算。日次はUTC 0時（日本時間9時）を境に、直近2日分を表示します。">
+                  <option value="day">日次VWAP (UTC)</option>
+                  <option value="rolling">ローリングVWAP</option>
+                  <option value="off">VWAP非表示</option>
+                </select></label>
+              </div>
+              <div class="market-hud" aria-label="マーケット概要">
+                <div class="hud-primary">
+                  <span>SESSION</span><strong id="sessionName">—</strong>
+                </div>
+                <div><span>REGIME</span><strong id="regimeName">—</strong></div>
+                <div><span>ATR</span><strong id="atrValue">—</strong></div>
+                <div><span>ADX</span><strong id="adxValue">—</strong></div>
+                <div><span>RSI</span><strong id="rsiValue">—</strong></div>
+                <div title="足の本数・欠損・鮮度を点検した値。勝率や予測精度ではありません。"><span>足の品質</span><strong id="qualityValue">—</strong></div>
+              </div>
             </div>
             <div class="chart-container" id="chartContainer">
               <div class="chart-loading" id="chartLoading"><span class="spinner"></span><span>マーケットデータ取得中</span></div>
             </div>
 
-            <div class="market-hud" aria-label="マーケット概要">
-              <div class="hud-primary">
-                <span>SESSION</span><strong id="sessionName">—</strong>
-              </div>
-              <div><span>REGIME</span><strong id="regimeName">—</strong></div>
-              <div><span>ATR</span><strong id="atrValue">—</strong></div>
-              <div><span>ADX</span><strong id="adxValue">—</strong></div>
-              <div><span>RSI</span><strong id="rsiValue">—</strong></div>
-              <div title="足の本数・欠損・鮮度を点検した値。勝率や予測精度ではありません。"><span>足の品質</span><strong id="qualityValue">—</strong></div>
-            </div>
           </div>
 
             <div class="action-compass wait" id="actionCompass" role="status">
@@ -152,7 +155,7 @@
           <aside class="insight-panel sheet-collapsed" id="insightPanel" aria-label="分析情報">
             <button class="sheet-handle" id="insightToggle" type="button" aria-expanded="false">
               <span class="handle-bar" aria-hidden="true"></span>
-              <span class="sheet-summary"><strong id="sheetSummary">NO TRADE</strong><small>タップして詳細</small></span>
+              <span class="sheet-summary"><strong id="sheetSummary">NO TRADE</strong><small>分析パネル</small></span>
               <span class="sheet-chevron" aria-hidden="true">⌃</span>
             </button>
 
@@ -167,15 +170,21 @@
 
             <div class="insight-content">
               <section class="insight-page active" data-insight-page="zones" aria-label="候補帯と確認条件">
-                <article class="zone-page">
+                <div class="zone-views" role="group" aria-label="候補帯の表示内容">
+                  <button type="button" data-zone-view="all" aria-pressed="true">すべて</button>
+                  <button type="button" data-zone-view="early" aria-pressed="false">M1初動</button>
+                  <button type="button" data-zone-view="reversal" aria-pressed="false">反転帯</button>
+                  <button type="button" data-zone-view="trend" aria-pressed="false">上位足</button>
+                </div>
+                <article class="zone-page" id="zonePage" aria-label="候補帯の分析">
                   <div class="smc-context market-map" id="checkpointStatus" aria-live="polite" hidden></div>
-                  <div class="smc-context market-map market-brief" id="marketBrief" aria-live="polite"></div>
-                  <div class="smc-context market-map" id="dayMap" aria-live="polite"></div>
-                  <div class="smc-context market-map early-context" id="earlyContext" aria-live="polite">M1初動の取得待ち</div>
-                  <div class="smc-context market-map reversal-context" id="reversalContext" aria-live="polite"></div>
-                  <div class="smc-context market-map price-response" id="priceResponse" aria-live="polite"></div>
-                  <div class="smc-context market-map" id="marketMap" aria-live="polite"></div>
-                  <div class="smc-context market-map" id="trendContext" aria-live="polite"></div>
+                  <div class="smc-context market-map market-brief" id="marketBrief" data-zone-section="overview" aria-live="polite"></div>
+                  <div class="smc-context market-map" id="dayMap" data-zone-section="overview" aria-live="polite"></div>
+                  <div class="smc-context market-map early-context" id="earlyContext" data-zone-section="early" aria-live="polite">M1初動の取得待ち</div>
+                  <div class="smc-context market-map reversal-context" id="reversalContext" data-zone-section="reversal" aria-live="polite"></div>
+                  <div class="smc-context market-map price-response" id="priceResponse" data-zone-section="reversal" aria-live="polite"></div>
+                  <div class="smc-context market-map" id="marketMap" data-zone-section="reversal" aria-live="polite"></div>
+                  <div class="smc-context market-map" id="trendContext" data-zone-section="trend" aria-live="polite"></div>
                 </article>
               </section>
               <section class="insight-page" data-insight-page="signal">
@@ -316,6 +325,8 @@
             </div>
           </aside>
         </div>
+        <div class="marker-strip">
+        <label class="marker-label-toggle" title="文字を消しても点・矢印・判定履歴は残ります"><input type="checkbox" id="markerLabels" checked>サイン文字</label>
         <details class="marker-explanations" id="markerExplanations">
           <summary>サインの意味・確定時刻</summary>
           <div class="marker-explanations-body">
@@ -328,6 +339,7 @@
             <p id="markerScope">過去のマーカーと表示中の最新判定は別です。実際の注文・保有を示しません。文字が重なって消えた印も、元の説明を確認できます。</p>
           </div>
         </details>
+        </div>
       </section>
     </main>
   </div>

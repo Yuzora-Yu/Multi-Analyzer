@@ -1,0 +1,84 @@
+'use strict';
+// Exercise the shipped MQL bodies. Chart, clock and file I/O are supplied by
+// tests. The early-v2 test checks the shared core against its generated JS.
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const core=require('../../early-alert-core.js'),{rows}=require('../../early-alert-view.js');
+const read=name=>fs.readFileSync(path.join(__dirname,'../home',name+'.mqh'),'utf8').replace(/\r\n/g,'\n');
+function bind(c,name,names) {
+ const src=read(name);
+ for(const m of src.matchAll(/^(?:bool|double|int|void|string) (\w+)\(([^)]*)\) \{([\s\S]*?)(?:^\}|(?<=;)\}(?=\n))/gm)) {
+  const fn=m[1];if(!names.includes(fn))continue;
+  const args=m[2].split(',').filter(Boolean).map(s=>s.match(/(\w+)(?:\[\])?(\s*=\s*[^,]*)?$/).slice(1).join('')).join(',');
+  // All multi-line functions of interest end with a brace in the first column.
+  const from=m.index+m[0].indexOf('{')+1;
+  const to=src[from]==='\n'?src.indexOf('\n}',from):src.indexOf('}',from);
+  const body=src.slice(from,to)
+   .replace(/MAM3Step state;/g,'let state={};')
+   .replace('out[i]=state;','out[i]={...state};')
+   .replace(/MAEarlyEvent bull,bear;/g,'let bull={},bear={};')
+   .replace(/\b(?:MADualEvidence|MAEarlyEvent|MqlTick) (\w+);/g,'let $1={};')
+   .replace(/\bMAEarlyEvent (\w+)=([^;]+);/g,'let $1={...($2)};')
+   .replace('e=classic[next++];','e={...classic[next++]};')
+   .replace('parts[];','parts=[];')
+   .replace(/int pending\[\];/g,'let pending=[];')
+   .replace(/\b(?:const\s+)?(?:datetime|bool|string|double|int|MADualEvidence|MqlRates|MAFlowRow|MAEarlyEvent|MAM3Step)\s+/g,'let ')
+   .replace(/\((?:long|uint|double|int)\)/g,'')
+   .replace(/StringReplace\((\w+),/g,'$1=$1.replaceAll(')
+   .replace('out[n]=e;', 'out[n]={...e};').replace('facts[n]=info;', 'facts[n]={...info};')
+   .replace(/(bull|bear)=e;/g,'$1={...e};');
+  vm.runInContext('function '+fn+'('+args+'){'+body+'}',c,{filename:name+':'+fn});
+ }
+ for(const fn of names)if(typeof c[fn]!=='function')throw Error('Missing '+fn);
+}
+function load() {
+ const keys=[...read('MAEarlyCore').concat(read('MAEarlyDualCore'),read('MAM3Structure')).matchAll(/^ (?:int|datetime|double|bool) ([\w,]+);/gm)].flatMap(x=>x[1].split(','));
+ const c=vm.createContext({
+  ArraySize:a=>a.length,ArrayResize:(a,n)=>a.length=n,ArrayInitialize:(a,x)=>a.fill(x),
+  ZeroMemory:o=>{for(const k of keys)o[k]=0;},MathMin:Math.min,MathMax:Math.max,MathAbs:Math.abs,MathFloor:Math.floor,
+  MAEarlyGrade:core.grade,MAEarlyCanNotify:core.canNotify,
+  IntegerToString:String,JNumber:String,JBool:x=>String(!!x),StringFind:(s,x,i)=>s.indexOf(x,i),StringSplit:(s,sep,out)=>out.push(...s.split(sep)),StringSubstr:(s,i,n)=>s.substr(i,n),StringLen:s=>s.length,
+  TimeToString:String,TIME_DATE:1,TIME_MINUTES:2,DoubleToString:(n,d)=>n.toFixed(d),_Digits:2,
+  MA_EARLY_CLASSIC:0,MA_EARLY_M3_KEEP:1,MA_EARLY_DUAL:2,MA_EARLY_M3_ONLY:3,CompactM1Cautions:false,ShowM3Structure:true,dualSteps:[],EarlyMode:2,earlyNotify:true,EarlyMinimumNoticeRank:2,EarlyMinimumDisplayRank:1,
+  earlyBaseline:1,dualReady:true,dualIDs:[],dualReceipts:[],dualKnown:[],dualHashes:[],
+  _Symbol:'TEST',_Period:1,PERIOD_M1:1,FrameName:p=>({1:'M1',3:'M3',5:'M5',16385:'H1',49153:'MN1'})[p],
+  EarlySound:true,TimeGMT:()=>1000,MAJsonEscape:s=>s
+ });
+ bind(c,'MAEarlyCore',['MAEarlyAppend','MAEarlyZoneKnown','MAEarlyObstacle','MAEarlyGradeName','MAEarlyTypeName','MAEarlyReasonName']);
+ bind(c,'MAM3Structure',['MAM3Structure']);
+ bind(c,'MAEarlyDualCore',['MADualResolveM3','MADualCaution','MADualSetup','MADualLabel','MADualVwap','MADualLast','MADualFresh','MADualClassify','MADualReaction','MADualPivotRoom','MADualRoomOK','MADualAppend','MADualEnd','MADualPair','MADualAnalyze']);
+ bind(c,'MAEarlyView',['EarlyID','EarlyEventJson','ExportEarlyCandles']);
+ bind(c,'MAEarlyLedgerView',['MAObservationFind','MAObservationRemember','MAObservationFreshAfter','MAObservationRead']);
+ bind(c,'MAEarlyDualView',['DualM1Markers','DualStepJson','ExportDualStructure','DualPrefix','DualEventJson','DualWasReserved','DualEligible','DualCommit','RecordDualLane','ExportDualLane','ExportDualCautions','ExportDual']);
+ return c;
+}
+function aggregate3(m1) {
+ const out=[];
+ for(let i=2;i<m1.length;i++) {
+  const a=m1[i-2],b=m1[i-1],d=m1[i];
+  if(a.time%180||a.time+60!==b.time||b.time+60!==d.time)continue;
+  out.push({...d,time:a.time,open:a.open,low:Math.min(a.low,b.low,d.low),high:Math.max(a.high,b.high,d.high),
+    tick_volume:a.tick_volume+b.tick_volume+d.tick_volume,real_volume:a.real_volume+b.real_volume+d.real_volume});
+ }
+ return out;
+}
+function replay({m1,m3,m5,h1,m15,h4,point,starts},compareWithoutPair=false) {
+ const vm=load(),cutoff=m1.at(-1).time+60;
+ const zones=core.zones([[m1,60,'M1'],[m5,300,'M5'],[h1,3600,'H1'],[m15,900,'M15'],[h4,14400,'H4']]);
+ const r1=rows(m1),r3=rows(m3),c3=core.contexts(m3,r3,180),c5=core.contexts(m5,rows(m5),300),ch=core.contexts(h1,rows(h1),3600);
+ const classic=core.analyze(m1,r1,c5,ch,point,zones),fast=[],main=[],f1=[],f3=[],vwap=[];
+ vm.MADualVwap(m1,starts,vwap);
+ vm.MADualAnalyze(m1,r1,60,m1,vwap,c3,c5,ch,zones,classic,point,cutoff,fast,f1);
+ vm.MADualAnalyze(m3,r3,180,m1,vwap,c3,c5,ch,zones,classic,point,cutoff,main,f3);
+ const withoutPair=[],previousM3=[],steps=[];
+ vm.MAM3Structure(m3,r3,c3,cutoff,steps);
+ if(compareWithoutPair){
+  // home.19 gives a simultaneous zone response precedence over the range break.
+  vm.MADualResolveM3=setup=>setup;
+  vm.MADualAnalyze(m3,r3,180,m1,vwap,c3,c5,ch,zones,classic,point,cutoff,previousM3,[]);
+  // home.18 also lacks the two-bar recovery.
+  vm.MADualPair=()=>false;
+  vm.MADualAnalyze(m3,r3,180,m1,vwap,c3,c5,ch,zones,classic,point,cutoff,withoutPair,[]);
+ }
+ return structuredClone({classic,fast,main,f1,f3,vwap,withoutPair,previousM3,steps});
+}
+module.exports={load,replay,aggregate3};

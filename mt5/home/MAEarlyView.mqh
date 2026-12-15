@@ -1,6 +1,6 @@
 // Home-only M1 acquisition, chart presentation and local alert receipts.
 MqlRates earlyM1[],earlyM5[],earlyM15[],earlyH1[],earlyH4[];
-MAEarlyEvent earlyEvents[];
+MAEarlyEvent earlyEvents[],earlyClassic[]; // rendered M1 and immutable v2 comparison
 #include "MAEarlyWaveView.mqh"
 #include "MAEarlyDisplayContext.mqh"
 MAEarlyWaveLabel earlyWaveLabels[];
@@ -25,9 +25,10 @@ string EarlyID(const MAEarlyEvent &e) {
 string EarlyHash(const string s) {
  uint h=2166136261;for(int i=0;i<StringLen(s);i++) h=(h^(uint)StringGetCharacter(s,i))*16777619;return StringFormat("%08X",h);
 }
-string EarlyEventJson(const MAEarlyEvent &e) {
- return "{\"id\":\""+EarlyID(e)+"\",\"episodeConfirmedServerTime\":"+IntegerToString((long)e.episode)+",\"sourceServerTime\":"+IntegerToString((long)e.source)+",\"confirmedServerTime\":"+IntegerToString((long)e.closed)+",\"side\":\""+(e.side>0?"BULL":"BEAR")+"\",\"rank\":\""+MAEarlyGradeName(e.grade)+"\",\"event\":\""+MAEarlyTypeName(e.type)+"\",\"price\":"+JNumber(e.price)+",\"withdrawalClose\":"+JNumber(e.boundary)+",\"reference\":"+JNumber(e.reference)+",\"trigger\":\""+MAEarlyReasonName(e.reason)+"\",\"atrBefore\":"+JNumber(e.atrBefore)+",\"bodyATR\":"+JNumber(e.bodyATR)+",\"directionalClosePosition\":"+JNumber(e.closePosition)+",\"activityRatio\":"+(e.volumeRatio>=0?JNumber(e.volumeRatio):"null")+",\"sweepContext\":"+JBool(e.sweep)+",\"confirmedStructure\":"+JBool(e.structureBreak)+",\"m5Aligned\":"+JBool(e.m5Aligned)+",\"h1Aligned\":"+JBool(e.h1Aligned)+",\"obstacleSpaceR\":"+(e.spaceR>=0?JNumber(e.spaceR):"null")+",\"localObstacleSpaceR\":"+(e.localSpaceR>=0?JNumber(e.localSpaceR):"null")+",\"cloudContext\":"+JBool(e.cloudContext)+",\"cloudChangedServerTime\":"+IntegerToString((long)e.cloudChanged)+",\"zoneContext\":"+JBool(e.zoneContext)+",\"zoneFormedServerTime\":"+IntegerToString((long)e.zoneFormed)+",\"zoneSeconds\":"+IntegerToString(e.zoneSeconds)+",\"zoneLow\":"+JNumber(e.zoneLow)+",\"zoneHigh\":"+JNumber(e.zoneHigh)+",\"opposingZone\":"+JBool(e.opposingZone)+"}";
+string EarlyEventJson(const MAEarlyEvent &e,const string idPrefix="",const string extra="",const string trigger="") {
+ return "{\"id\":\""+idPrefix+EarlyID(e)+"\",\"episodeConfirmedServerTime\":"+IntegerToString((long)e.episode)+",\"sourceServerTime\":"+IntegerToString((long)e.source)+",\"confirmedServerTime\":"+IntegerToString((long)e.closed)+",\"side\":\""+(e.side>0?"BULL":"BEAR")+"\",\"rank\":\""+MAEarlyGradeName(e.grade)+"\",\"event\":\""+MAEarlyTypeName(e.type)+"\",\"price\":"+JNumber(e.price)+",\"withdrawalClose\":"+JNumber(e.boundary)+",\"reference\":"+JNumber(e.reference)+",\"trigger\":\""+(trigger==""?MAEarlyReasonName(e.reason):trigger)+"\",\"atrBefore\":"+JNumber(e.atrBefore)+",\"bodyATR\":"+JNumber(e.bodyATR)+",\"directionalClosePosition\":"+JNumber(e.closePosition)+",\"activityRatio\":"+(e.volumeRatio>=0?JNumber(e.volumeRatio):"null")+",\"sweepContext\":"+JBool(e.sweep)+",\"confirmedStructure\":"+JBool(e.structureBreak)+",\"m5Aligned\":"+JBool(e.m5Aligned)+",\"h1Aligned\":"+JBool(e.h1Aligned)+",\"obstacleSpaceR\":"+(e.spaceR>=0?JNumber(e.spaceR):"null")+",\"localObstacleSpaceR\":"+(e.localSpaceR>=0?JNumber(e.localSpaceR):"null")+",\"cloudContext\":"+JBool(e.cloudContext)+",\"cloudChangedServerTime\":"+IntegerToString((long)e.cloudChanged)+",\"zoneContext\":"+JBool(e.zoneContext)+",\"zoneFormedServerTime\":"+IntegerToString((long)e.zoneFormed)+",\"zoneSeconds\":"+IntegerToString(e.zoneSeconds)+",\"zoneLow\":"+JNumber(e.zoneLow)+",\"zoneHigh\":"+JNumber(e.zoneHigh)+",\"opposingZone\":"+JBool(e.opposingZone)+extra+"}";
 }
+#include "MAEarlyDualView.mqh"
 void EarlyReceiptRemember(const string id,const string json) {
  int result=MAObservationRemember(id,json,earlyIDs,earlyReceipts,earlyKnownIDs,earlyKnownHashes);
  if(result<0) earlyStoreOK=false;else if(result==2) earlyReceiptConflicts++;
@@ -54,7 +55,7 @@ void InitEarly() {
  earlyBaseline=TimeTradeServer();earlyObservationThrough=earlyBaseline;earlyExitObservationThrough=earlyBaseline;earlyProcessed=0;earlyReady=false;earlyDirty=true;
  earlyScope="early-v2|"+MAFileSymbol(_Symbol)+"|M1|"+IntegerToString((int)VolumeBasis)+"|"+IntegerToString(EarlyHistoryBars)+"|"+DoubleToString(_Point,12);
  earlyLease=FileOpen("MultiAnalyzerGold/EarlyAlerts/"+MAFileSymbol(_Symbol)+"-"+EarlyHash(earlyScope)+".lease",FILE_READ|FILE_WRITE|FILE_BIN);
- EarlyPrepareDay();EarlyExitPrepareDay();RefreshEarlyContinuity(true);
+ EarlyPrepareDay();EarlyExitPrepareDay();InitDual();RefreshEarlyContinuity(true);
 }
 bool EarlyRates(const ENUM_TIMEFRAMES tf,const int count,MqlRates &c[],string &note) {
  ArrayResize(c,0);ArraySetAsSeries(c,false);int n=CopyRates(_Symbol,tf,1,count,c);
@@ -78,11 +79,11 @@ void RecordEarlyEvents() {
  datetime now=TimeTradeServer();MqlTick t;ZeroMemory(t);
  bool live=TerminalInfoInteger(TERMINAL_CONNECTED)&&SymbolInfoTick(_Symbol,t)&&t.time<=now&&now-t.time<120&&SessionOpen(TimeCurrent());
  if(!live||earlyBaseline<=0) return;
- for(int i=0;i<ArraySize(earlyEvents);i++) {
-  MAEarlyEvent e=earlyEvents[i];if(!MAObservationFreshAfter(e.closed,earlyBaseline,earlyObservationThrough,now)) continue;
+ for(int i=0;i<ArraySize(earlyClassic);i++) {
+  MAEarlyEvent e=earlyClassic[i];if(!MAObservationFreshAfter(e.closed,earlyBaseline,earlyObservationThrough,now)) continue;
   string id=EarlyID(e);if(EarlyReceiptExists(id)) continue;
-  bool eligible=MAEarlyCanNotify(e,earlyBaseline,now,EarlyMinimumNoticeRank)&&MAEarlyNoticeRepresentative(earlyEvents,i),reserved=earlyNotify&&eligible;
-  string receipt="{\"event\":"+EarlyEventJson(e)+",\"observedServerTime\":"+IntegerToString((long)now)+",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+(!earlyNotify?"OFF":!eligible?"RANK_AGE_OR_EVENT":"NONE")+"\"}";
+  bool eligible=MAEarlyCanNotify(e,earlyBaseline,now,EarlyMinimumNoticeRank)&&MAEarlyNoticeRepresentative(earlyClassic,i),reserved=EarlyMode==MA_EARLY_CLASSIC&&earlyNotify&&eligible;
+  string receipt="{\"event\":"+EarlyEventJson(e)+",\"observedServerTime\":"+IntegerToString((long)now)+",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+((EarlyMode==MA_EARLY_DUAL||EarlyMode==MA_EARLY_M3_ONLY)?"COMPARISON_ONLY":EarlyMode==MA_EARLY_M3_KEEP?"DISPLAY_ONLY":!earlyNotify?"OFF":!eligible?"RANK_AGE_OR_EVENT":"NONE")+"\"}";
   int f=FileOpen(earlyLedger,FILE_READ|FILE_WRITE|FILE_TXT|FILE_ANSI|FILE_SHARE_READ,0,CP_UTF8);
   if(f==INVALID_HANDLE) {earlyStoreOK=false;return;}
   FileSeek(f,0,SEEK_END);ResetLastError();bool saved=FileWriteString(f,id+"|"+EarlyHash(receipt)+"|"+receipt+"\r\n")>0;
@@ -104,7 +105,7 @@ void RefreshEarly(const bool force=false) {
  if(GetTickCount64()<earlyRetryAt&&!force) return;
  MqlTick t;datetime now=TimeTradeServer();
  if(!TerminalInfoInteger(TERMINAL_CONNECTED)||!SymbolInfoTick(_Symbol,t)||t.time>now||now-t.time>120||!SessionOpen(TimeCurrent())) {earlyReady=false;earlyQuality="休場・価格更新待ち";earlyDirty=true;return;}
- datetime closed=iTime(_Symbol,PERIOD_M1,1)+60;if(!force&&earlyReady&&earlyProcessed==closed) return;
+ datetime closed=iTime(_Symbol,PERIOD_M1,1)+60;if(!force&&earlyReady&&earlyProcessed==closed&&!DualRetryDue(closed)) return;
  earlyRetryAt=GetTickCount64()+2000;if(earlyBaseline<=0) earlyBaseline=now;
  string note1,note5,note15,noteH,note4;
  if(!EarlyRates(PERIOD_M1,EarlyHistoryBars,earlyM1,note1)) {earlyReady=false;earlyQuality=note1;earlyDirty=true;return;}
@@ -120,11 +121,15 @@ void RefreshEarly(const bool force=false) {
  bool ready15=EarlyRates(PERIOD_M15,EarlyHistoryBars/15+220,earlyM15,note15),ready4=EarlyRates(PERIOD_H4,EarlyHistoryBars/240+220,earlyH4,note4);
  if(ready15) MAEarlyAddZones(earlyM15,900,"M15",zones);
  if(ready4) MAEarlyAddZones(earlyH4,14400,"H4",zones);
- MAEarlyAnalyze(earlyM1,rows,c5,ch,_Point,earlyEvents,zones);
+ MAEarlyAnalyze(earlyM1,rows,c5,ch,_Point,earlyClassic,zones);
+ if(EarlyMode!=MA_EARLY_CLASSIC) RefreshDual(rows,c5,ch,zones);
+ ArrayResize(earlyEvents,0);
+ if(EarlyMode==MA_EARLY_DUAL) ArrayCopy(earlyEvents,dualFiltered);
+ else if(EarlyMode!=MA_EARLY_M3_ONLY) ArrayCopy(earlyEvents,earlyClassic);
  MABuildEarlyWaveView(earlyM1,rows,earlyEvents,earlyWaveLabels);
  MAEarlyCountertrendFlags(earlyM1,c5,earlyEvents,EarlyHasSessionStart(earlyM1[0].time),earlyCountertrend);
  earlyReady=true;earlyProcessed=earlyM1[ArraySize(earlyM1)-1].time+60;earlyCopied=ArraySize(earlyM1);
- earlyQuality=note1+" / "+note5+" / "+note15+" / "+noteH+" / "+note4;earlyDirty=true;RecordEarlyEvents();RecordEarlyExits(rows);RefreshEarlyContinuity(true);
+ earlyQuality=note1+" / "+note5+" / "+note15+" / "+noteH+" / "+note4;earlyDirty=true;RecordEarlyEvents();RecordEarlyExits(rows);RecordDual();RefreshEarlyContinuity(true);
 }
 string EarlyTriggerTip(const int reason) {
  return "発生条件 "+(reason==1?"EMA13奪回＋直前3本突破":reason==2?"8本レンジ突破＋変位":reason==3?"雲転換後の順方向確認":"既存の帯からの反応＋直前足突破");
@@ -138,14 +143,14 @@ void EarlyNotificationTest() {
  if(EarlySound) PlaySound("alert.wav");
 }
 void ExportEarlyCandles(const int file,const MqlRates &c[]) {
- FileWriteString(file,"[");for(int i=0;i<ArraySize(c);i++) {if(i>0) FileWriteString(file,",");
-  MqlRates b=c[i];FileWriteString(file,"{\"time\":"+IntegerToString((long)b.time)+",\"open\":"+JNumber(b.open)+",\"high\":"+JNumber(b.high)+",\"low\":"+JNumber(b.low)+",\"close\":"+JNumber(b.close)+",\"tickVolume\":"+IntegerToString(b.tick_volume)+",\"realVolume\":"+IntegerToString(b.real_volume)+",\"spreadPoints\":"+IntegerToString(b.spread)+"}");
- }FileWriteString(file,"]");
+ AiWrite(file,"[");for(int i=0;i<ArraySize(c);i++) {if(i>0) AiWrite(file,",");
+  MqlRates b=c[i];AiWrite(file,"{\"time\":"+IntegerToString((long)b.time)+",\"open\":"+JNumber(b.open)+",\"high\":"+JNumber(b.high)+",\"low\":"+JNumber(b.low)+",\"close\":"+JNumber(b.close)+",\"tickVolume\":"+IntegerToString(b.tick_volume)+",\"realVolume\":"+IntegerToString(b.real_volume)+",\"spreadPoints\":"+IntegerToString(b.spread)+"}");
+ }AiWrite(file,"]");
 }
 void ExportEarly(const int file) {
- FileWriteString(file,"{\"spec\":\"early-v2\",\"available\":"+JBool(earlyReady)+",\"sourceFrame\":\"M1\",\"sourceSeconds\":60,\"reconstructedHistory\":true,\"quality\":\""+MAJsonEscape(earlyQuality)+"\",\"copiedBars\":"+IntegerToString(earlyCopied)+",\"observedAfterServerTime\":"+IntegerToString((long)earlyBaseline)+",\"sourceCutoffServerTime\":"+IntegerToString((long)earlyProcessed)+",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(EarlyMinimumNoticeRank)+"\",\"ledgerWritable\":"+JBool(earlyStoreOK)+",\"events\":[");
- for(int i=0;i<ArraySize(earlyEvents);i++) {if(i>0) FileWriteString(file,",");FileWriteString(file,EarlyEventJson(earlyEvents[i]));}
- FileWriteString(file,"],\"observedReceipts\":[");for(int i=0;i<ArraySize(earlyReceipts);i++) {if(i>0) FileWriteString(file,",");FileWriteString(file,earlyReceipts[i]);}
- FileWriteString(file,"],\"observationLedgerPolicy\":\"all-scope-first-v2\",\"observationLedgerFilesRead\":"+IntegerToString(earlyLedgerFilesRead)+",\"duplicateReceiptConflicts\":"+IntegerToString(earlyReceiptConflicts)+",\"observationThroughServerTime\":"+IntegerToString((long)earlyObservationThrough)+",\"firstExits\":");ExportEarlyExits(file);
- FileWriteString(file,",\"sourceCandles\":");ExportEarlyCandles(file,earlyM1);FileWriteString(file,",\"m5Candles\":");ExportEarlyCandles(file,earlyM5);FileWriteString(file,",\"h1Candles\":");ExportEarlyCandles(file,earlyH1);FileWriteString(file,",\"m15Candles\":");ExportEarlyCandles(file,earlyM15);FileWriteString(file,",\"h4Candles\":");ExportEarlyCandles(file,earlyH4);FileWriteString(file,"}");
+ AiWrite(file,"{\"spec\":\"early-v2\",\"available\":"+JBool(earlyReady)+",\"sourceFrame\":\"M1\",\"sourceSeconds\":60,\"reconstructedHistory\":true,\"quality\":\""+MAJsonEscape(earlyQuality)+"\",\"copiedBars\":"+IntegerToString(earlyCopied)+",\"observedAfterServerTime\":"+IntegerToString((long)earlyBaseline)+",\"sourceCutoffServerTime\":"+IntegerToString((long)earlyProcessed)+",\"notificationEnabled\":"+JBool(earlyNotify&&EarlyMode==MA_EARLY_CLASSIC)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(EarlyMinimumNoticeRank)+"\",\"ledgerWritable\":"+JBool(earlyStoreOK)+",\"events\":[");
+ for(int i=0;i<ArraySize(earlyClassic);i++) {if(i>0) AiWrite(file,",");AiWrite(file,EarlyEventJson(earlyClassic[i]));}
+ AiWrite(file,"],\"observedReceipts\":[");for(int i=0;i<ArraySize(earlyReceipts);i++) {if(i>0) AiWrite(file,",");AiWrite(file,earlyReceipts[i]);}
+ AiWrite(file,"],\"observationLedgerPolicy\":\"all-scope-first-v2\",\"observationLedgerFilesRead\":"+IntegerToString(earlyLedgerFilesRead)+",\"duplicateReceiptConflicts\":"+IntegerToString(earlyReceiptConflicts)+",\"observationThroughServerTime\":"+IntegerToString((long)earlyObservationThrough)+",\"firstExits\":");ExportEarlyExits(file);
+ AiWrite(file,",\"sourceCandles\":");ExportEarlyCandles(file,earlyM1);AiWrite(file,",\"m5Candles\":");ExportEarlyCandles(file,earlyM5);AiWrite(file,",\"h1Candles\":");ExportEarlyCandles(file,earlyH1);AiWrite(file,",\"m15Candles\":");ExportEarlyCandles(file,earlyM15);AiWrite(file,",\"h4Candles\":");ExportEarlyCandles(file,earlyH4);ExportDual(file);AiWrite(file,"}");
 }

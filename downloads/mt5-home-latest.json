@@ -1,18 +1,19 @@
 {
-  "version": "1.0.0-home.16-preview.1",
+  "version": "1.0.0-home.21-preview.1",
   "baseVersion": "1.1.0-preview.15",
-  "mqlVersion": "1.167",
+  "mqlVersion": "1.172",
   "channel": "home",
-  "file": "MultiAnalyzerGoldHome-1.0.0-home.16-preview.1.zip",
-  "bytes": 599794,
-  "sha256": "9c714f4ddfceec314e8b9fd4c80e1a15e880bbdcad69d1927640fc41cea142c8",
-  "compiledSha256": "5ea1cab7d195947904bc6dfa9043c5a1e94df5a8e907acbaaae2bdae925d658e",
+  "file": "MultiAnalyzerGoldHome-1.0.0-home.21-preview.1.zip",
+  "bytes": 759475,
+  "sha256": "abaa8059a24776201ab8d003fe6de1aa9f387aebeabe0ee30bd8f5cc664ac3c0",
+  "compiledSha256": "bdbbdd1ac256856897c21846b024ebe8f6ca86d17d8d02d8c9ef92d1a7fdc836",
   "compiler": {
     "errors": 0,
     "warnings": 0
   },
   "signalSpec": "early-v2",
-  "localAlerts": "Independent A/S by default; B/C preserved in AI export",
+  "optionalSignalSpec": "early-dual-v3",
+  "localAlerts": "M1 A/S by default; optional closed M3 only; B/C preserved in AI export",
   "runtimeVerification": "Compiled and regression tested; live chart attachment and future predictive accuracy not verified",
   "emailBridgeIncluded": false,
   "automaticTrading": false

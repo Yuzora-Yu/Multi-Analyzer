@@ -41,6 +41,6 @@ void RecordEarlyExits(const MAFlowRow &rows[]) {
  earlyExitObservationThrough=MathMax(earlyExitObservationThrough,closed);
 }
 void ExportEarlyExits(const int file) {
- FileWriteString(file,"{\"spec\":\"flow-exit-v1\",\"sourceFrame\":\"M1\",\"ledgerWritable\":"+JBool(earlyExitStoreOK)+",\"observedAfterServerTime\":"+IntegerToString((long)earlyBaseline)+",\"observedReceipts\":[");
- for(int i=0;i<ArraySize(earlyExitReceipts);i++) {if(i>0) FileWriteString(file,",");FileWriteString(file,earlyExitReceipts[i]);}FileWriteString(file,"]}");
+ AiWrite(file,"{\"spec\":\"flow-exit-v1\",\"sourceFrame\":\"M1\",\"ledgerWritable\":"+JBool(earlyExitStoreOK)+",\"observedAfterServerTime\":"+IntegerToString((long)earlyBaseline)+",\"observedReceipts\":[");
+ for(int i=0;i<ArraySize(earlyExitReceipts);i++) {if(i>0) AiWrite(file,",");AiWrite(file,earlyExitReceipts[i]);}AiWrite(file,"]}");
 }

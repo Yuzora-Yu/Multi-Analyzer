@@ -1,7 +1,7 @@
 #property copyright "Multi-Analyzer"
 #property link "https://yuzora-yu.github.io/Multi-Analyzer/"
-#property version "1.167"
-#property description "Multi-Analyzer MT5 1.0.0-home.16-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
+#property version "1.172"
+#property description "Multi-Analyzer MT5 1.0.0-home.21-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
 #property indicator_chart_window
 #property indicator_buffers 33
 #property indicator_plots 26
@@ -45,6 +45,7 @@
 #include "MADayMapCore.mqh"
 #include "MAMorningCore.mqh"
 #include "MAEarlyCore.mqh"
+#include "MAEarlyDualCore.mqh"
 #include "MAHomeUiCore.mqh"
 #include "MATurnCore.mqh"
 
@@ -81,6 +82,9 @@ input string InstanceName="default";
 input bool InitialEnvironment=false; // compact confirmed M5–D1 cloud and structure
 input bool InitialWeakZones=false;
 input bool InitialCountertrendEarly=false;
+input MAEarlyMode EarlyMode=MA_EARLY_CLASSIC; // 初動の表示足・通知足
+input bool CompactM1Cautions=false; // 併記時にM1の障害・反復を小点にする
+input bool ShowM3Structure=true; // M3モードで方向転換を併記（通知なし）
 double e20[],e50[],bm[],bu[],bl[];
 double r5[],r8[],r13[],r21[],r34[],r55[],r89[],r144[],exitBuy[],exitSell[],pBuy[],pSell[],turnBuy[],turnSell[];
 double cloud0a[],cloud0b[],cloud1a[],cloud1b[],cloud2a[],cloud2b[],cloud3a[],cloud3b[],cloud4a[],cloud4b[],cloud5a[],cloud5b[],cloud6a[],cloud6b[];
@@ -198,6 +202,7 @@ datetime brokerCommissionObservedAt=0;
 ulong nextCommissionRead=0;
 string brokerCommissionKey="";
 MACostMemo costMemos[];
+#include "MAExportStore.mqh"
 
 void PruneCostMemos(const int seconds,const datetime oldest) {
  int write=0;
@@ -246,7 +251,7 @@ MACostRecord SignalCost(const MqlRates &b,const int side,const int seconds,const
  if(found&&costMemos[lo].close==b.close&&costMemos[lo].spread==b.spread&&costMemos[lo].point==_Point) return costMemos[lo].cost;
  MACostRecord cost=BrokerCost(b,side);
  datetime now=TimeTradeServer(),closed=b.time+seconds;
- if(PCostMode==MA_BROKER_AUTO&&latest&&now>=closed&&now-closed<=120) {
+ if(!aiAutomaticWrite&&PCostMode==MA_BROKER_AUTO&&latest&&now>=closed&&now-closed<=120) {
   MACostRecord quote=BrokerCost(b,side,true);
   if(!quote.ready) return quote;
   // Capture the first observed quote after close; never resample this bar later.
@@ -254,7 +259,7 @@ MACostRecord SignalCost(const MqlRates &b,const int side,const int seconds,const
   cost=MACostParts(b.close,spread,quote.commissionPrice,"FIRST_SEEN_QUOTE_MAX_RECORDED_SPREAD");
   cost.commissionObservedAt=brokerCommissionObservedAt;cost.observedAt=now;
  }
- if(!cost.ready) return cost;
+ if(!cost.ready||aiAutomaticWrite) return cost;
  if(!found) {
   int n=ArraySize(costMemos);if(n>=24000) return cost;
   ArrayResize(costMemos,n+1);for(int i=n;i>lo;i--) costMemos[i]=costMemos[i-1];
@@ -289,11 +294,15 @@ int NativeGapWitness(const datetime from,const datetime to,const int seconds) {
  for(int k=0;k<ArraySize(witnessFrom);k++) if(witnessFrom[k]==from&&witnessTo[k]==to) return 1;
  ENUM_TIMEFRAMES lower=seconds<=14400?PERIOD_M1:seconds<=86400?PERIOD_H1:PERIOD_D1;
  if(PeriodSeconds(lower)>=seconds) return 0;
+ if(aiAutomaticWrite) {
+  datetime first=(datetime)SeriesInfoInteger(_Symbol,lower,SERIES_FIRSTDATE);
+  if(!SeriesInfoInteger(_Symbol,lower,SERIES_SYNCHRONIZED)||first<=0||first>from-seconds) return 0;
+ }
  MqlRates w[];ArraySetAsSeries(w,false);ResetLastError();
  int copied=CopyRates(_Symbol,lower,(datetime)(from-seconds),(datetime)(to+seconds-1),w);
  if(copied<=0 || !SeriesInfoInteger(_Symbol,lower,SERIES_SYNCHRONIZED)) return 0;
  int status=MAHistoryWitnessStatus(w,from,to,seconds);
- if(status==1) {
+ if(status==1&&!aiAutomaticWrite) {
   int n=ArraySize(witnessFrom);if(n>=256) {ArrayResize(witnessFrom,0);ArrayResize(witnessTo,0);n=0;}
   ArrayResize(witnessFrom,n+1);ArrayResize(witnessTo,n+1);witnessFrom[n]=from;witnessTo[n]=to;
  }
@@ -328,7 +337,7 @@ color SellColor() {return LightChart()?C'155,56,29':clrOrange;}
 int ControlColumns() {return MAHomeColumns((int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS));}
 int EnvironmentTop() {return MAHomePanelTop((int)ChartGetInteger(0,CHART_WIDTH_IN_PIXELS),settingsOpen);}
 int PriceAlertTop() {return EnvironmentTop()+(showEnvironment?MAHomeEnvironmentHeight(ControlColumns()):0);}
-int PanelTop() {return PriceAlertTop()+(priceAlertOpen?88:0);}
+int PanelTop() {return PriceAlertTop()+(priceAlertOpen?88:0)+ExportPanelHeight();}
 int HomeContentTop() {return PanelTop();}
 void ApplyPalette() {
  color light[]={C'19,85,166',C'166,79,0',C'91,107,126',C'91,107,126',C'91,107,126',
@@ -361,18 +370,19 @@ void Button(const string name,const string text,const int slot,const bool on,con
  ObjectSetString(0,id,OBJPROP_TEXT,text+(action?"":on?" ON":" OFF"));
 }
 #include "MAPriceAlert.mqh"
+#include "MAExportPanel.mqh"
 void Controls() {
  // Secondary controls stay hidden while display settings are collapsed.
  string hidden[]={"bb","ribbon","cloud","retired","frameScope","bandText","pDisplay","sessionVP","earlyNotify","earlyTest","environment","weakZones","counterEarly","morning","dayMap"};
  for(int i=0;i<ArraySize(hidden);i++) ObjectDelete(0,prefix+hidden[i]);
- Button("early","初動",0,showEarly);Button("signals","P/EXIT",1,showSignals);Button("toggle","反転帯",2,showBands);
+ Button("early",EarlyMode==MA_EARLY_CLASSIC?"初動":DualM1Markers()?"M1＋M3":"初動M3",0,showEarly);Button("signals","P/EXIT",1,showSignals);Button("toggle","反転帯",2,showBands);
  Button("details","情報",3,showDetails);Button("settings",settingsOpen?"表示設定 −":"表示設定 ＋",4,settingsOpen,true);Button("export","AI保存",5,true,true);
  Button("priceAlert","価格通知",6,priceAlertLevel!=0);
  if(settingsOpen) {
   Button("bb","BB",7,showBB);Button("ribbon","リボン",8,showRibbon);Button("cloud","雲",9,showCloud);
   Button("retired","解消帯",10,showRetired);Button("frameScope","下位足",11,showAllZoneFrames);Button("bandText","帯文字",12,showZoneLabels);
   Button("pDisplay","P表示足",13,showPDisplayTrace);Button("sessionVP","前日VP",14,showSessionProfile);
-  Button("earlyNotify","初動通知",15,earlyNotify);Button("earlyTest","通知試験",16,false,true);
+  Button("earlyNotify",EarlyMode==MA_EARLY_CLASSIC?"初動通知":"M3通知",15,earlyNotify);Button("earlyTest","通知試験",16,false,true);
   Button("environment","上位足",17,showEnvironment);
   Button("weakZones","D帯",18,showWeakZones);
   Button("counterEarly","逆行初動",19,showCountertrendEarly);
@@ -383,12 +393,11 @@ void Controls() {
   ObjectSetString(0,prefix+"pDisplay",OBJPROP_TOOLTIP,"元Pと初回描画処理時の足を接続。別サインではなく、未記録の過去時刻は推定しません。");
   ObjectSetString(0,prefix+"frameScope",OBJPROP_TOOLTIP,"OFF:表示足以上の帯 / ON:下位足も表示。判定・AI保存は不変。");
   ObjectSetString(0,prefix+"bandText",OBJPROP_TOOLTIP,"帯の説明文字だけを切替。矩形・解消履歴・ツールチップは保持。");
-  ObjectSetString(0,prefix+"earlyNotify",OBJPROP_TOOLTIP,"初動の端末内通知を切替。初動の点・BULL/BEAR表示とは独立。");
+  ObjectSetString(0,prefix+"earlyNotify",OBJPROP_TOOLTIP,EarlyMode!=MA_EARLY_CLASSIC?"全時間足で確定M3のみ端末内通知。M1の三角はM1画面専用。":"従来M1の端末内通知を切替。初動表示とは独立。");
  }
  ObjectSetString(0,prefix+"details",OBJPROP_TOOLTIP,"朝ゾーン・前日地図・初動状態・判定詳細をまとめて開閉。初期OFF。サインの計算とAI保存は継続。");
- ObjectSetString(0,prefix+"settings",OBJPROP_TOOLTIP,"BB・リボン・雲・上位足・帯の表示範囲・前日VP・初動通知をまとめて開閉。");
- ObjectSetString(0,prefix+"export",OBJPROP_TOOLTIP,"現在の確定足・帯・初動の観測記録をPC内へAI保存。");
- PaintPriceAlert();
+ ObjectSetString(0,prefix+"settings",OBJPROP_TOOLTIP,"BB・リボン・雲・上位足・帯の表示範囲・前日VP・初動通知・AI保存設定を開閉。");
+ PaintPriceAlert();PaintExportPanel();
 }
 void RememberEnvironment(const int index,const MAFlowRow &flow[]) {
  if(!showEnvironment || ArraySize(flow)==0) return;
@@ -476,17 +485,27 @@ bool ReadSessions() {
  return ArraySize(weeklySessions)>0;
 }
 bool SessionOpen(const datetime t) {return MAHistorySessionOverlap(t,t+1,weeklySessions);}
+// Auto saves only request already synchronized series and cap requests to
+// closed bars present on this terminal. No history backfill loop.
+int AiCachedBars(const ENUM_TIMEFRAMES tf,const int requested) {
+ if(!SeriesInfoInteger(_Symbol,tf,SERIES_SYNCHRONIZED)) return 0;
+ long available=SeriesInfoInteger(_Symbol,tf,SERIES_BARS_COUNT);
+ if(available<=1) return 0;
+ return (int)MathMin(available-1,requested);
+}
 bool FrameRates(ENUM_TIMEFRAMES tf,MqlRates &rates[],const int count,const int minimum=60) {
  quality="OK";historySeedStart=0;historyCopied=0;ArrayResize(lastRawRates,0);
  ArraySetAsSeries(rates,false);
  ResetLastError();
- int n=CopyRates(_Symbol,tf,1,count,rates); // bar0 is NEVER a confirmed analysis input
+ int want=aiAutomaticWrite?AiCachedBars(tf,count):count;
+ if(want<minimum) {quality="自動保存・同期済み履歴待ち";return false;}
+ int n=CopyRates(_Symbol,tf,1,want,rates); // bar0 is NEVER a confirmed analysis input
  int copyError=GetLastError();historyCopied=MathMax(0,n);ArrayCopy(lastRawRates,rates);
  if(n<=0) {quality="取得待ち / CopyRates error "+IntegerToString(copyError);return false;}
  if(n<minimum) {quality="取得済 "+IntegerToString(n)+"本 / 価格計算に必要 "+IntegerToString(minimum)+"本";return false;}
  if(!SeriesInfoInteger(_Symbol,tf,SERIES_SYNCHRONIZED)) {quality="取得済 "+IntegerToString(n)+"本 / 同期確認中";return false;}
  if(!MAValid(rates)) {quality="取得済 / OHLC・時系列不整合";return false;}
- int seconds=PeriodSeconds(tf);PruneCostMemos(seconds,rates[0].time); datetime now=TimeCurrent();
+ int seconds=PeriodSeconds(tf);if(!aiAutomaticWrite) PruneCostMemos(seconds,rates[0].time); datetime now=TimeCurrent();
  if(rates[n-1].time+seconds>now) {quality="取得済 / 足終了時刻が業者時計より未来";return false;}
  if(tf==PERIOD_M15 && now-rates[n-1].time-seconds>1200) {quality="取得済 / M15更新遅延";return false;}
  if(ArraySize(weeklySessions)==0) {quality="取得済 / 業者セッション未取得";return false;}
@@ -960,7 +979,7 @@ void Refresh(const bool force=false) {
   ArrayResize(turnCandidate,0);
   homeLive=false;dayMapReady=false;morningReady=false;sessionProfile.available=false;
   dayMapReady=false;ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;retryHistory=true;
-  Panel("MT5 1.0.0-home.16-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
+  Panel("MT5 1.0.0-home.21-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
  }
  bool live=TerminalInfoInteger(TERMINAL_CONNECTED) && SymbolInfoTick(_Symbol,tick) && ChartQuote(tick)>0 && TimeTradeServer()>=tick.time && TimeTradeServer()-tick.time<120;
  homeLive=live&&SessionOpen(TimeCurrent());
@@ -968,7 +987,7 @@ void Refresh(const bool force=false) {
   ArrayResize(turnCandidate,0);
   ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;lastM15=0;
   retryHistory=true;
-  Panel("MT5 1.0.0-home.16-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
+  Panel("MT5 1.0.0-home.21-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
  }
  datetime m=iTime(_Symbol,PERIOD_M15,1),h=iTime(_Symbol,PERIOD_H1,1),q=iTime(_Symbol,PERIOD_H4,1);
  datetime x=iTime(_Symbol,(ENUM_TIMEFRAMES)_Period,1),minute=iTime(_Symbol,PERIOD_M1,1);
@@ -1053,7 +1072,7 @@ void Refresh(const bool force=false) {
  bandState+="\n解消帯 "+(!showBands||!showRetired?"OFF":IntegerToString(retiredPainted)+"件 / 各足直近最大"+IntegerToString(RetiredZonesPerFrame)+"件・点線は解消時刻まで");
  if(zoneDrawError!="") holds+=zoneDrawError+"\n";
  BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);
- Panel("MT5 1.0.0-home.16-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
+ Panel("MT5 1.0.0-home.21-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
  ChartRedraw();
 }
 void SetPlots() {
@@ -1095,19 +1114,19 @@ string DayMapJson() {
 }
 void ExportFrameContext(const int file,const MqlRates &c[],const MAFlowRow &rows[],const bool ready,const ENUM_TIMEFRAMES tf) {
  MAResponseRow rs[];if(ready) MAResponse(c,rows,PeriodSeconds(tf),rs);int n=ArraySize(rs);
- FileWriteString(file,",\"response\":"+(n>0?ResponseJson(rs[n-1]):"null")+",\"responseEvents\":[");
+ AiWrite(file,",\"response\":"+(n>0?ResponseJson(rs[n-1]):"null")+",\"responseEvents\":[");
  int written=0;
- for(int i=0;i<n;i++) if(rs[i].side!=0&&(i==0||rs[i].changedAt!=rs[i-1].changedAt)) {if(written++>0) FileWriteString(file,",");FileWriteString(file,ResponseJson(rs[i]));}
- FileWriteString(file,"],\"zones\":[");MAZone zs[];MAImportanceFact facts[];if(ready) {MAAnalyze(c,PeriodSeconds(tf),FrameName(tf),zs);MAImportancePrepare(c,VolumeBasis,facts);}
+ for(int i=0;i<n;i++) if(rs[i].side!=0&&(i==0||rs[i].changedAt!=rs[i-1].changedAt)) {if(written++>0) AiWrite(file,",");AiWrite(file,ResponseJson(rs[i]));}
+ AiWrite(file,"],\"zones\":[");MAZone zs[];MAImportanceFact facts[];if(ready) {MAAnalyze(c,PeriodSeconds(tf),FrameName(tf),zs);MAImportancePrepare(c,VolumeBasis,facts);}
  for(int i=0;i<ArraySize(zs);i++) {
-  MAZone z=zs[i];if(i>0) FileWriteString(file,",");
+  MAZone z=zs[i];if(i>0) AiWrite(file,",");
   MAZonePriority priority=MAImportanceEvaluate(c,facts,z);
   string id=z.frame+":"+MAKind(z.kind)+":"+IntegerToString(z.side)+":"+IntegerToString((long)z.formed)+":"+DoubleToString(z.low,_Digits)+":"+DoubleToString(z.high,_Digits);
-  FileWriteString(file,"{\"id\":\""+id+"\",\"kind\":\""+MAKind(z.kind)+"\",\"side\":"+IntegerToString(z.side)+",\"frame\":\""+z.frame+"\",\"seconds\":"+IntegerToString(z.seconds)+",\"low\":"+JNumber(z.low)+",\"high\":"+JNumber(z.high)+",\"formedServerTime\":"+IntegerToString((long)z.formed)+",\"active\":"+JBool(z.active)+",\"visits\":"+IntegerToString(z.visits)+",\"retiredServerTime\":"+IntegerToString((long)z.retiredAt)+",\"retiredReason\":"+IntegerToString(z.retiredReason)+",\"withdrawalClose\":"+JNumber(z.side>0?z.low:z.high)+",\"importance\":"+ImportanceJson(priority)+"}");
+  AiWrite(file,"{\"id\":\""+id+"\",\"kind\":\""+MAKind(z.kind)+"\",\"side\":"+IntegerToString(z.side)+",\"frame\":\""+z.frame+"\",\"seconds\":"+IntegerToString(z.seconds)+",\"low\":"+JNumber(z.low)+",\"high\":"+JNumber(z.high)+",\"formedServerTime\":"+IntegerToString((long)z.formed)+",\"active\":"+JBool(z.active)+",\"visits\":"+IntegerToString(z.visits)+",\"retiredServerTime\":"+IntegerToString((long)z.retiredAt)+",\"retiredReason\":"+IntegerToString(z.retiredReason)+",\"withdrawalClose\":"+JNumber(z.side>0?z.low:z.high)+",\"importance\":"+ImportanceJson(priority)+"}");
  }
- FileWriteString(file,"],\"contextBasis\":\"RECONSTRUCTED_FROM_THIS_EXPORT_CLOSED_BARS_NOT_A_CONTEMPORANEOUS_SIGNAL_LEDGER\"");
+ AiWrite(file,"],\"contextBasis\":\"RECONSTRUCTED_FROM_THIS_EXPORT_CLOSED_BARS_NOT_A_CONTEMPORANEOUS_SIGNAL_LEDGER\"");
 }
-// Optional detail for a manual AI save only. Never feeds display/trading state.
+// Optional detail for AI saves. Never feeds display/trading state.
 // Read native TFs directly; a missing/partial history is not a sideways vote.
 string ExtraFrameJson(const ENUM_TIMEFRAMES tf,const datetime cutoff) {
  int sec=PeriodSeconds(tf),want=MathMin(HistoryBars,480);
@@ -1115,6 +1134,7 @@ string ExtraFrameJson(const ENUM_TIMEFRAMES tf,const datetime cutoff) {
  string missing=head+",\"ready\":false,\"closedServerTime\":null,\"ribbon\":null,\"structure\":null}";
  if(sec<=0||ArraySize(weeklySessions)==0||!TerminalInfoInteger(TERMINAL_CONNECTED)) return missing;
  MqlRates raw[];ArraySetAsSeries(raw,false);
+ if(aiAutomaticWrite) {want=AiCachedBars(tf,want);if(want<144) return missing;}
  int n=CopyRates(_Symbol,tf,1,want,raw);
  if(n<144||!SeriesInfoInteger(_Symbol,tf,SERIES_SYNCHRONIZED)||!MAValid(raw)) return missing;
  datetime end=raw[n-1].time+sec;
@@ -1138,42 +1158,47 @@ string ExtraContextJson(const datetime cutoff) {
  }
  return out+"]";
 }
-void ExportAnalysis() {
- RefreshBrokerCommissions();ReadSessions();RefreshDayMap();RefreshMorningMap();RefreshTurn();
- string folder="MultiAnalyzerGold";FolderCreate(folder);
- string name=folder+"/MT5-"+MAFileSymbol(_Symbol)+"-"+IntegerToString((long)TimeLocal())+"-"+IntegerToString((long)GetMicrosecondCount())+".json";
- int file=FileOpen(name,FILE_WRITE|FILE_TXT|FILE_ANSI,0,CP_UTF8);if(file==INVALID_HANDLE) {Print("Market export could not open local file");return;}
+void ExportAnalysis() {RunAiExport(false);}
+
+bool WriteAiSnapshot(const int file,const datetime expectedClose) {
+ if(!aiAutomaticWrite) {RefreshBrokerCommissions();ReadSessions();RefreshDayMap();RefreshMorningMap();RefreshTurn();}
  string symbol=MAJsonEscape(_Symbol);
  MqlTick quote;ZeroMemory(quote);bool quoted=SymbolInfoTick(_Symbol,quote);
  datetime exportCutoff=TimeTradeServer();
- FileWriteString(file,"{\"version\":\"1.0.0-home.16-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)exportCutoff)+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
+ datetime barCutoff=aiAutomaticWrite?exportCutoff:TimeCurrent();
+ AiWrite(file,"{\"version\":\"1.0.0-home.21-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)exportCutoff)+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
  for(int s=0;s<ArraySize(weeklySessions);s++) {
-  if(s>0) FileWriteString(file,",");
-  FileWriteString(file,"{\"weekday\":"+IntegerToString(weeklySessions[s].weekday)+",\"startSeconds\":"+IntegerToString(weeklySessions[s].start)+",\"stopSeconds\":"+IntegerToString(weeklySessions[s].stop)+"}");
+  if(s>0) AiWrite(file,",");
+  AiWrite(file,"{\"weekday\":"+IntegerToString(weeklySessions[s].weekday)+",\"startSeconds\":"+IntegerToString(weeklySessions[s].start)+",\"stopSeconds\":"+IntegerToString(weeklySessions[s].stop)+"}");
  }
- FileWriteString(file,"],\"digits\":"+IntegerToString(_Digits)+",\"point\":"+JNumber(_Point)+",\"tickSize\":"+JNumber(SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE))+",\"chartPriceBasis\":\""+ChartBasis()+"\",\"baseCurrency\":\""+MAJsonEscape(SymbolInfoString(_Symbol,SYMBOL_CURRENCY_BASE))+"\",\"profitCurrency\":\""+MAJsonEscape(SymbolInfoString(_Symbol,SYMBOL_CURRENCY_PROFIT))+"\",\"spreadBpsNow\":"+(quoted?JNumber(MASpreadBps(quote.bid,quote.ask)):"null")+",\"costModel\":\""+(PCostMode==MA_BROKER_AUTO?"broker-spread-v1":"manual-fixed-bps-v1")+"\",\"commissionRulesReported\":"+IntegerToString(brokerCommissionCount)+",\"commissionObservedServerTime\":"+IntegerToString((long)brokerCommissionObservedAt)+",\"commissionApiError\":"+IntegerToString(brokerCommissionError)+",\"commissionSchedule\":\""+MAJsonEscape(brokerCommissionKey)+"\",\"historicalCommissionScheduleKnown\":false,\"costLimitations\":\"Recorded bar spread for confirmed P; current commission schedule reconstructed, not historical proof. Future slippage, exit spread and swaps unknown.\",\"planPriceDigits\":"+IntegerToString(MAPlanDigits(_Digits))+",\"dayMap\":"+DayMapJson()+",\"morningMap\":"+MorningJson()+",\"earlyAlerts\":");
- RefreshEarly();ExportEarly(file);FileWriteString(file,",\"frames\":[");
+ AiWrite(file,"],\"digits\":"+IntegerToString(_Digits)+",\"point\":"+JNumber(_Point)+",\"tickSize\":"+JNumber(SymbolInfoDouble(_Symbol,SYMBOL_TRADE_TICK_SIZE))+",\"chartPriceBasis\":\""+ChartBasis()+"\",\"baseCurrency\":\""+MAJsonEscape(SymbolInfoString(_Symbol,SYMBOL_CURRENCY_BASE))+"\",\"profitCurrency\":\""+MAJsonEscape(SymbolInfoString(_Symbol,SYMBOL_CURRENCY_PROFIT))+"\",\"spreadBpsNow\":"+(quoted?JNumber(MASpreadBps(quote.bid,quote.ask)):"null")+",\"costModel\":\""+(PCostMode==MA_BROKER_AUTO?"broker-spread-v1":"manual-fixed-bps-v1")+"\",\"commissionRulesReported\":"+IntegerToString(brokerCommissionCount)+",\"commissionObservedServerTime\":"+IntegerToString((long)brokerCommissionObservedAt)+",\"commissionApiError\":"+IntegerToString(brokerCommissionError)+",\"commissionSchedule\":\""+MAJsonEscape(brokerCommissionKey)+"\",\"historicalCommissionScheduleKnown\":false,\"costLimitations\":\"Recorded bar spread for confirmed P; current commission schedule reconstructed, not historical proof. Future slippage, exit spread and swaps unknown.\",\"planPriceDigits\":"+IntegerToString(MAPlanDigits(_Digits))+",\"dayMap\":"+DayMapJson()+",\"morningMap\":"+MorningJson()+",\"earlyAlerts\":");
+ if(!aiAutomaticWrite) RefreshEarly();
+ ExportEarly(file);AiWrite(file,",\"frames\":[");
  ENUM_TIMEFRAMES frames[]={PERIOD_M1,PERIOD_M5,PERIOD_M15,PERIOD_H1,PERIOD_H4,PERIOD_D1};
  for(int f=0;f<6;f++) {
-  if(f>0) FileWriteString(file,",");MqlRates c[];MAFlowRow rows[];
+  if(!aiWriteOK||IsStopped()) return false;
+  if(f>0) AiWrite(file,",");MqlRates c[];MAFlowRow rows[];
   bool ready=FrameRates(frames[f],c,HistoryBars,60);MqlRates raw[];ArrayCopy(raw,lastRawRates);int seed=historySeedStart;
   if(ready) {ready=MAFlow(c,VolumeBasis,rows);MAAlign(rows,PeriodSeconds(frames[f]),hourFlow);}
+  if(aiAutomaticWrite&&(!ready||ArraySize(c)<1||c[ArraySize(c)-1].time+PeriodSeconds(frames[f])>exportCutoff||
+     (frames[f]==PERIOD_M1&&c[ArraySize(c)-1].time+60!=expectedClose))) return false;
   MAProfile profile;ZeroMemory(profile);if(ready) profile=MAProfileLevels(c,VolumeBasis);
-  FileWriteString(file,"{\"frame\":\""+FrameName(frames[f])+"\",\"seconds\":"+IntegerToString(PeriodSeconds(frames[f]))+",\"ready\":"+JBool(ready)+",\"quality\":\""+quality+"\",\"requestedBars\":"+IntegerToString(HistoryBars)+",\"copiedBars\":"+IntegerToString(historyCopied)+",\"seedStartIndex\":"+IntegerToString(seed)+",\"calculationBars\":"+IntegerToString(ready?ArraySize(c):0)+",\"rangeProfileApproximation\":["+(profile.available?JNumber(profile.poc)+","+JNumber(profile.val)+","+JNumber(profile.vah):"null,null,null")+"],\"bars\":[");
+  AiWrite(file,"{\"frame\":\""+FrameName(frames[f])+"\",\"seconds\":"+IntegerToString(PeriodSeconds(frames[f]))+",\"ready\":"+JBool(ready)+",\"quality\":\""+quality+"\",\"requestedBars\":"+IntegerToString(HistoryBars)+",\"copiedBars\":"+IntegerToString(historyCopied)+",\"seedStartIndex\":"+IntegerToString(seed)+",\"calculationBars\":"+IntegerToString(ready?ArraySize(c):0)+",\"rangeProfileApproximation\":["+(profile.available?JNumber(profile.poc)+","+JNumber(profile.val)+","+JNumber(profile.vah):"null,null,null")+"],\"bars\":[");
   int written=0;
   for(int i=0;i<ArraySize(raw);i++) {
-   if(raw[i].time+PeriodSeconds(frames[f])>TimeCurrent()) continue;
-   if(written++>0) FileWriteString(file,",");MAFlowRow r;ZeroMemory(r);r.e13=EMPTY_VALUE;r.e21=EMPTY_VALUE;
+   if(!aiWriteOK||IsStopped()) return false;
+   if(raw[i].time+PeriodSeconds(frames[f])>barCutoff) continue;
+   if(written++>0) AiWrite(file,",");MAFlowRow r;ZeroMemory(r);r.e13=EMPTY_VALUE;r.e21=EMPTY_VALUE;
    int index=i-seed;bool derived=ready&&index>=0&&index<ArraySize(rows);
    if(derived) r=rows[index];MAPlan p;ZeroMemory(p);MACostRecord cost;ZeroMemory(cost);cost.bps=EMPTY_VALUE;cost.spreadPrice=EMPTY_VALUE;cost.commissionPrice=EMPTY_VALUE;if(derived) p=CostedPlan(raw[i],r,PeriodSeconds(frames[f]),index+1,ManualBlackout&&i==ArraySize(raw)-1,cost,i==ArraySize(raw)-1);
-   FileWriteString(file,"{\"cost\":"+CostJson(cost)+",");
-   FileWriteString(file,"\"time\":"+IntegerToString((long)raw[i].time)+",\"open\":"+JNumber(raw[i].open)+",\"high\":"+JNumber(raw[i].high)+",\"low\":"+JNumber(raw[i].low)+",\"close\":"+JNumber(raw[i].close)+",\"volume\":"+JNumber(MAVolume(raw[i],VolumeBasis))+",\"tickVolume\":"+IntegerToString(raw[i].tick_volume)+",\"realVolume\":"+IntegerToString(raw[i].real_volume)+",\"spreadPoints\":"+IntegerToString(raw[i].spread)+",\"derivedAvailable\":"+JBool(derived)+",\"flowReady\":"+(derived?JBool(r.ready):"null")+",\"ema13\":"+JNumber(r.e13)+",\"ema21\":"+JNumber(r.e21)+",\"atr\":"+(derived?JNumber(r.atr):"null")+",\"adx\":"+(derived?JNumber(r.adx):"null")+",\"direction\":"+(derived&&r.ready?IntegerToString(r.direction):"null")+",\"ribbon\":"+(derived&&r.ready?IntegerToString(r.ribbon):"null")+",\"exitLong\":"+(derived&&r.ready?JBool(r.exitLong):"null")+",\"exitShort\":"+(derived&&r.ready?JBool(r.exitShort):"null")+",\"pullbackConfirmed\":"+(derived&&r.ready?JBool(r.pullbackConfirmed):"null")+",\"pCandidate\":"+(derived&&r.ready?JBool(p.pCandidate):"null")+",\"plan\":"+(derived&&r.ready?"{\"stop\":"+JNumber(p.stop)+",\"tp2\":"+JNumber(p.tp2)+",\"netRR\":"+JNumber(p.netRR)+"}":"null")+"}");
+   AiWrite(file,"{\"cost\":"+CostJson(cost)+",");
+   AiWrite(file,"\"time\":"+IntegerToString((long)raw[i].time)+",\"open\":"+JNumber(raw[i].open)+",\"high\":"+JNumber(raw[i].high)+",\"low\":"+JNumber(raw[i].low)+",\"close\":"+JNumber(raw[i].close)+",\"volume\":"+JNumber(MAVolume(raw[i],VolumeBasis))+",\"tickVolume\":"+IntegerToString(raw[i].tick_volume)+",\"realVolume\":"+IntegerToString(raw[i].real_volume)+",\"spreadPoints\":"+IntegerToString(raw[i].spread)+",\"derivedAvailable\":"+JBool(derived)+",\"flowReady\":"+(derived?JBool(r.ready):"null")+",\"ema13\":"+JNumber(r.e13)+",\"ema21\":"+JNumber(r.e21)+",\"atr\":"+(derived?JNumber(r.atr):"null")+",\"adx\":"+(derived?JNumber(r.adx):"null")+",\"direction\":"+(derived&&r.ready?IntegerToString(r.direction):"null")+",\"ribbon\":"+(derived&&r.ready?IntegerToString(r.ribbon):"null")+",\"exitLong\":"+(derived&&r.ready?JBool(r.exitLong):"null")+",\"exitShort\":"+(derived&&r.ready?JBool(r.exitShort):"null")+",\"pullbackConfirmed\":"+(derived&&r.ready?JBool(r.pullbackConfirmed):"null")+",\"pCandidate\":"+(derived&&r.ready?JBool(p.pCandidate):"null")+",\"plan\":"+(derived&&r.ready?"{\"stop\":"+JNumber(p.stop)+",\"tp2\":"+JNumber(p.tp2)+",\"netRR\":"+JNumber(p.netRR)+"}":"null")+"}");
   }
-  FileWriteString(file,"]");ExportFrameContext(file,c,rows,ready,frames[f]);FileWriteString(file,"}");
+  AiWrite(file,"]");ExportFrameContext(file,c,rows,ready,frames[f]);AiWrite(file,"}");
  }
- SaveTurn();SavePDisplayTrace();FileWriteString(file,"],\"pDisplayTrace\":"+PDisplayJson()+",\"heldDirection\":"+TurnJson()+",\"extraContext\":"+ExtraContextJson(exportCutoff)+"}\n");FileFlush(file);FileClose(file);
- Print("Market local analysis export: MQL5/Files/",name);
- ObjectSetString(0,prefix+"export",OBJPROP_TOOLTIP,"保存済み: MQL5/Files/"+name+"。このJSONをチャットへ添付できます。外部送信なし。");
+ if(!aiAutomaticWrite) {SaveTurn();SavePDisplayTrace();}
+ AiWrite(file,"],\"pDisplayTrace\":"+PDisplayJson()+",\"heldDirection\":"+TurnJson()+",\"extraContext\":"+ExtraContextJson(exportCutoff)+"}\n");
+ return aiWriteOK;
 }
 void FillPlots(const int total,const datetime &time[]) {
  ArrayInitialize(e20,EMPTY_VALUE);ArrayInitialize(e50,EMPTY_VALUE);ArrayInitialize(bm,EMPTY_VALUE);ArrayInitialize(bu,EMPTY_VALUE);ArrayInitialize(bl,EMPTY_VALUE);
@@ -1198,13 +1223,14 @@ int OnInit() {
  ArrayResize(costMemos,0);nextCommissionRead=0;
  if(!MACoreSelfTest()||!MAFlowSelfTest()||!MAHistorySelfTest()||!MAMorningSelfTest()||!MAEarlySelfTest()||!MATurnSelfTest()) {Print("Multi-Analyzer core self-test failed");return INIT_FAILED;}
  if(_Point<=0 || _Digits<0 || _Digits>12) {Print("銘柄の価格仕様を取得できません");return INIT_FAILED;}
+ if(EarlyMode!=MA_EARLY_CLASSIC&&EarlyMode!=MA_EARLY_M3_KEEP&&EarlyMode!=MA_EARLY_M3_ONLY&&EarlyMode!=MA_EARLY_DUAL) return INIT_PARAMETERS_INCORRECT;
  if(EarlyHistoryBars<1000||EarlyHistoryBars>14400||EarlyDisplayCount<1||EarlyDisplayCount>100||EarlyMinimumNoticeRank<0||EarlyMinimumNoticeRank>3||EarlyMinimumDisplayRank<0||EarlyMinimumDisplayRank>3) return INIT_PARAMETERS_INCORRECT;
  if(HistoryBars<220 || HistoryBars>1500 || RetiredZonesPerFrame<0 || RetiredZonesPerFrame>10 || PDisplayTraceCount<1 || PDisplayTraceCount>40 || StringLen(InstanceName)>24||AssumedRoundTripCostBps<0||AssumedRoundTripCostBps>100||MinimumNetRR<=0) return INIT_PARAMETERS_INCORRECT;
  // One Multi-Analyzer per chart: remove only this chart family's stale display objects.
  ObjectsDeleteAll(0,"MAGold_"+IntegerToString(ChartID())+"_");
  prefix="MAGold_"+IntegerToString(ChartID())+"_"+IntegerToString(GetMicrosecondCount())+"_";
  key="MAGold.1.1.preview."+IntegerToString(ChartID())+"."+InstanceName;
- InitPriceAlert();
+ InitPriceAlert();InitAiSettings();
  showBands=GlobalVariableCheck(key+".z")?GlobalVariableGet(key+".z")>0:InitialBands;
  showBB=GlobalVariableCheck(key+".b")?GlobalVariableGet(key+".b")>0:InitialBB;
  showRibbon=GlobalVariableCheck(key+".r")?GlobalVariableGet(key+".r")>0:InitialRibbon;
@@ -1239,18 +1265,18 @@ int OnInit() {
  color colors[]={clrCyan,clrDeepSkyBlue,clrDodgerBlue,clrRoyalBlue,clrMediumPurple,clrViolet,clrOrange,clrOrangeRed,clrGold,clrGold,clrLimeGreen,clrTomato,clrAqua,clrDeepPink};
  for(int i=0;i<19;i++) {PlotIndexSetDouble(i,PLOT_EMPTY_VALUE,EMPTY_VALUE);if(i>=5) {PlotIndexSetString(i,PLOT_LABEL,labels[i-5]);PlotIndexSetInteger(i,PLOT_LINE_COLOR,colors[i-5]);PlotIndexSetInteger(i,PLOT_LINE_WIDTH,i>=13?2:1);if(i>=13) PlotIndexSetInteger(i,PLOT_ARROW,i<=14?159:i==16||i==18?234:233);}}
  IndicatorSetInteger(INDICATOR_DIGITS,_Digits);
- IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.16-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
+ IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.21-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
  ApplyPalette();Controls();SetPlots();
  EventSetTimer(2);Refresh(true);return INIT_SUCCEEDED;
 }
 int OnCalculate(const int rates_total,const int prev_calculated,const datetime &time[],const double &open[],const double &high[],const double &low[],const double &close[],const long &tick_volume[],const long &volume[],const int &spread[]) {
  WatchPriceAlert();ArraySetAsSeries(time,false);Refresh();FillPlots(rates_total,time);return rates_total;
 }
-void OnTimer() {WatchPriceAlert();Refresh(ArraySize(turnCandidate)>0);RefreshEarly();PaintEarly();SavePDisplayTrace();if(showDetails) Panel(panelText);}
+void OnTimer() {WatchPriceAlert();Refresh(ArraySize(turnCandidate)>0);RefreshEarly();PaintEarly();SavePDisplayTrace();if(showDetails) Panel(panelText);CheckAiSchedule();}
 void OnChartEvent(const int id,const long &lparam,const double &dparam,const string &sparam) {
  if(id==CHARTEVENT_CHART_CHANGE) {ApplyPalette();Controls();int painted=RenderCandidates();BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);Panel(panelText);ChartRedraw();return;}
  if(id!=CHARTEVENT_OBJECT_CLICK) return;
- if(PriceAlertClick(sparam)) {
+ if(ExportPanelClick(sparam)||PriceAlertClick(sparam)) {
   Controls();int painted=RenderCandidates();BandCaption(painted);PaintSignals();Panel(panelText);ChartRedraw();return;
  }
  bool repaint=true;

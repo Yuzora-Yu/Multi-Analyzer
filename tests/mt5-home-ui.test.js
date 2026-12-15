@@ -3,28 +3,38 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),cp=r
 const root=path.resolve(__dirname,'..'),dir=path.join(root,'mt5/home');
 const main=fs.readFileSync(path.join(dir,'MultiAnalyzerGoldHome.mq5'),'utf8');
 const early=fs.readFileSync(path.join(dir,'MAEarlyWavePaint.mqh'),'utf8');
+const dualView=fs.readFileSync(path.join(dir,'MAEarlyDualView.mqh'),'utf8');
+const visualCore=fs.readFileSync(path.join(dir,'MAVisualCore.mqh'),'utf8');
 const priceAlert=fs.readFileSync(path.join(dir,'MAPriceAlert.mqh'),'utf8');
+const exportPanel=fs.readFileSync(path.join(dir,'MAExportPanel.mqh'),'utf8');
 // Execute the native presentation functions with chart-object/API stubs.
 // This checks behavior; native rendering is checked separately in MT5.
 function body(source,name){const re=new RegExp('(?:void|int|string|bool|double) '+name+'\\([^\\n]*?\\) \\{'),m=re.exec(source);assert(m,name);let depth=1,end=m.index+m[0].length,start=end;while(depth&&end<source.length){if(source[end]==='{')depth++;if(source[end]==='}')depth--;end++;}assert.equal(depth,0);return source.slice(start,end-1);}
 function js(s){return s.replace(/\b(?:string|int|double|bool|datetime|MAEarlyEvent) (\w+)\[\]=\{([^;]*?)\};/g,'let $1=[$2];').replace(/\b(?:string|int|double) (\w+)\[\];/g,'let $1=[];').replace(/\b(?:const\s+)?(?:int|string|double|bool|datetime|color|MAEarlyEvent|MAEarlyWaveLabel|MAFlowRow)\s+/g,'let ').replace(/\((?:int|double|ENUM_TIMEFRAMES)\)/g,'');}
 function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext({objects,calls,prefix:'test_',settingsOpen:false,showDetails:false,showBands:true,showBB:true,showRibbon:true,showSignals:true,showCloud:true,showRetired:true,showAllZoneFrames:false,showZoneLabels:true,showPDisplayTrace:true,showSessionProfile:true,showMorning:true,showDayMap:false,showEarly:true,earlyNotify:true,earlyDirty:true,EarlyMinimumDisplayRank:1,EarlyDisplayCount:16,_Symbol:'GOLD',PERIOD_M1:1,OBJ_PERIOD_M1:1,_Period:1,MA_EARLY_WAVE_ACTIVE:0,_Point:.01,key:'same-settings',panelText:'',
- earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
+ EarlyMode:0,MA_EARLY_CLASSIC:0,MA_EARLY_M3_KEEP:1,MA_EARLY_DUAL:2,MA_EARLY_M3_ONLY:3,CompactM1Cautions:false,ShowM3Structure:true,dualSteps:[],
+ earlyReady:true,dualReady:true,dualClosed:360,earlyProcessed:360,EarlyMinimumNoticeRank:2,dualMain:[],dualMainFacts:[],dualM3:[],MADualCaution:()=>1,dualFastFacts:[],MADualLabel:x=>x===5?"押し戻りから再始動":"上位帯反転",earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
  earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
  showEnvironment:false,showWeakZones:false,zonePathText:'',homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
  priceAlertOpen:false,priceAlertNote:'',priceAlertLevel:0,priceAlertKey:'manual-price',liveQuote:3609.71,quoteFresh:true,_Digits:2,
- FrameName:seconds=>({300:'M5',900:'M15',3600:'H1',14400:'H4',86400:'D1'})[seconds],PeriodSeconds:seconds=>seconds,
- ANCHOR_LEFT_UPPER:'left',ANCHOR_UPPER:'upper',ANCHOR_LOWER:'lower',BuyColor:()=>'buy',SellColor:()=>'sell',
+ aiFolder:'MultiAnalyzerGold',aiStatus:'',aiLastFile:'',aiMinutes:5,aiEnabled:false,aiReplace:true,aiJst:false,aiManualReplace:true,
+ exportPanelOpen:false,exportPanelError:'',exportDraftEnabled:false,exportDraftReplace:true,exportDraftJst:false,exportDraftManualReplace:true,
+ FrameName:seconds=>({300:'M5',900:'M15',3600:'H1',14400:'H4',86400:'D1'})[seconds],
+ PeriodSeconds:seconds=>seconds??(c._Period<16384?c._Period*60:(c._Period-16384)*3600),
+ labelBoxes:[],ArrayCopy:(dst,src)=>dst.push(...structuredClone(src)),HomeContentTop:()=>48,
+ chartXY:(_time,price)=>[600,Math.round((4010-price)*30)],
+ ANCHOR_RIGHT_LOWER:'rightBelow',ANCHOR_RIGHT_UPPER:'rightAbove',ANCHOR_LEFT_UPPER:'left',ANCHOR_UPPER:'upper',ANCHOR_LOWER:'lower',BuyColor:()=>'buy',SellColor:()=>'sell',
  MathMax:Math.max,MathMin:Math.min,MathFloor:Math.floor,MathCeil:Math.ceil,MathAbs:Math.abs,MathRound:Math.round,MathIsValidNumber:Number.isFinite,ArraySize:a=>a.length,ArrayResize:(a,n)=>a.length=n,
  ObjectDelete:(_,n)=>objects.delete(n),ObjectsDeleteAll:(_,p)=>{for(const n of objects.keys())if(n.startsWith(p))objects.delete(n);},
  Button:(name,text,slot,on,action)=>objects.set('test_'+name,{type:'button',slot,on,text,action}),
- ObjectFind:(_,n)=>objects.has(n)?0:-1,ObjectCreate:(_,n,type)=>objects.set(n,{type}),ObjectSetInteger:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},ObjectSetString:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},
+ ObjectFind:(_,n)=>objects.has(n)?0:-1,ObjectCreate:(_,n,type,window,time,price)=>objects.set(n,{type,time,price}),ObjectSetInteger:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},ObjectSetString:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},
  ObjectSetDouble:(_,n,k,value)=>{const o=objects.get(n);if(o)o[k]=value;},ObjectGetString:(_,n,k)=>objects.get(n)?.[k]||'',
  OBJPROP_TOOLTIP:'tooltip',OBJ_RECTANGLE_LABEL:'box',OBJ_LABEL:'label',OBJ_TEXT:'text-marker',OBJPROP_TEXT:'text',
  ChartGetInteger:(_,k)=>k==='width'?width:600,CHART_WIDTH_IN_PIXELS:'width',
+ CHART_HEIGHT_IN_PIXELS:'height',CHART_PRICE_MAX:'max',CHART_PRICE_MIN:'min',ChartGetDouble:(_,k)=>k==='max'?4010:3990,
  MorningText:()=> '朝ゾーン\n固定した帯',DayMapText:()=> '前日地図',EarlyStatusText:()=> 'M1 BULL A',LiveCostSummary:()=> '費用状態',
  StringLen:s=>s.length,StringGetCharacter:(s,i)=>s.charCodeAt(i),StringSubstr:(s,i,n)=>s.slice(i,i+n),StringReplace:()=>{},StringSplit:(s,sep,out)=>{out.push(...s.split(sep));return out.length;},
- LightChart:()=>true,SignalText:(...args)=>calls.push({signal:args[0]}),EarlyTip:()=> 'source tooltip',MAEarlyGradeName:()=> 'A',MAEarlyTypeName:()=> '撤回',TimeToString:()=> '12:00',IntegerToString:String,
+ LightChart:()=>true,SignalText:(...args)=>calls.push({signal:args[0]}),EarlyTip:()=> 'source tooltip',MAEarlyGradeName:x=>'CBAS'[x],MAEarlyTypeName:()=> '撤回',TimeToString:()=> '12:00',IntegerToString:String,
  iBarShift:()=>0,iLow:()=>3999,iHigh:()=>4001,
  GlobalVariableSet:(...a)=>calls.push({persist:a}),Controls:null,SetPlots:()=>{},Refresh:()=>{},PaintSessionProfile:()=>{},ChartRedraw:()=>{},EarlyNotificationTest:()=>calls.push('test'),ExportAnalysis:()=>calls.push('export'),
  CHARTEVENT_CHART_CHANGE:1,CHARTEVENT_OBJECT_CLICK:2,ApplyPalette:()=>{},RenderCandidates:()=>0,BandCaption:()=>{},PaintSignals:()=>{},PaintProfile:()=>{},RefreshEarly:()=>{},
@@ -33,13 +43,30 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
  Alert:(...a)=>calls.push({alert:a}),
 });
  c.PriceAlertQuote=t=>{t.bid=c.liveQuote;t.time=160;return c.quoteFresh;};
+ c.ApplyAiSettings=(folder,minutes,enabled,overwrite,jst,manualOverwrite)=>{
+  calls.push({apply:[folder,minutes,enabled,overwrite,jst,manualOverwrite]});
+  if(folder.includes('..'))return '保存先を確認してください';
+  if(!/^\d+$/.test(minutes)||+minutes<1||+minutes>1440)return '間隔は1〜1440分です';
+  Object.assign(c,{aiFolder:folder,aiMinutes:+minutes,aiEnabled:enabled,aiReplace:overwrite,aiJst:jst,aiManualReplace:manualOverwrite});
+  return '';
+ };
  const stored=new Map();
  c.GlobalVariableSet=(k,value)=>{stored.set(k,value);calls.push({persist:[k,value]});return 1;};
  c.GlobalVariableSetOnCondition=(k,value,expected)=>{if(stored.get(k)!==expected)return false;stored.set(k,value);return true;};
  // Constants affect only styling and type checks in this harness.
- for(const n of (main+early+priceAlert).match(/\b(?:OBJPROP_[A-Z_]+|OBJ_[A-Z_]+|CORNER_LEFT_UPPER|clr[A-Za-z]+|TIME_[A-Z_]+|STYLE_[A-Z_]+)\b/g)||[])if(!(n in c))c[n]=n;
+ for(const n of (main+early+priceAlert+exportPanel).match(/\b(?:OBJPROP_[A-Z_]+|OBJ_[A-Z_]+|CORNER_LEFT_UPPER|clr[A-Za-z]+|TIME_[A-Z_]+|STYLE_[A-Z_]+)\b/g)||[])if(!(n in c))c[n]=n;
  let panel=js(body(main,'Panel')).replace(/C'[^']*'/g,'0');
- let paint=js(body(early,'PaintEarly')).replace(/C'([^']*)'/g,'"$1"');
+ let paint=js(body(early,'PaintEarly')).replace(/MADualEvidence /g,"let ").replace(/C'([^']*)'/g,'"$1"');
+ vm.runInContext('function DualM1Markers(){'+js(body(dualView,'DualM1Markers'))+'}',c);
+ vm.runInContext('function MALabelFits(left,top,w,h,width,height,minTop,boxes){'+js(body(visualCore,'MALabelFits'))+'}',c);
+ for(const [name,args] of [['DualLevelText','s'],['DualStructureStatus',''],['DualCaptionAdd','list,closed,price,up,turn,text,tip'],['DualCaptionPrice','item,pixel,height,minTop,boxes'],['PaintDualCaptions','list,pixel,height'],['PaintDualTurns','pixel,list'],['DualTrackingText','index'],['DualMarkerText','e'],['DualMarkerTip','index'],['PaintDualMarkers','']]){
+  const code=js(body(early,name)).replace(/(?:MADualEvidence|MAM3Step) /g,'let ').replace(/\(long\)/g,'').replace(/C'([^']*)'/g,'"$1"')
+   .replace('MADualCaption item;','let item={};').replace('MADualCaption item=','let item=')
+   .replace('MADualCaption list[];','let list=[];').replace('MALabelBox boxes[];','let boxes=[];')
+   .replace('boxes[n].left=', 'boxes[n]={};boxes[n].left=').replace('(k+1)/2','Math.floor((k+1)/2)')
+   .replace('ChartTimePriceToXY(0,0,item.closed,item.price,x,y)','([x,y]=chartXY(item.closed,item.price))');
+  vm.runInContext('function '+name+'('+args+'){'+code+'}',c);
+ }
  const pure=fs.readFileSync(path.join(dir,'MAHomeUiCore.mqh'),'utf8');
  for(const [name,args] of [['MAHomeColumns','width'],['MAHomeControlCount','expanded'],['MAHomePanelTop','width,expanded'],['MAHomeEnvironmentHeight','columns']])vm.runInContext(`function ${name}(${args}){${js(body(pure,name))}}`,c);
  for(const [name,args] of [['ControlColumns',''],['EnvironmentTop',''],['PriceAlertTop',''],['PanelTop',''],['RememberEnvironment','index,flow'],['EnvironmentArrow','direction'],['EnvironmentLabel','slot,text,ink,tip'],['PaintEnvironment','']])vm.runInContext(`function ${name}(${args}){${js(body(main,name)).replace(/C'[^']*'/g,'0')}}`,c);
@@ -47,12 +74,223 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
   const code=js(body(priceAlert,name).replace('},labels[]={','};string labels[]={')).replace(/C'[^']*'/g,'0').replace(/MqlTick tick;/g,'let tick={};').replace(/StringTrimLeft\(text\);StringTrimRight\(text\);/g,'text=text.trim();');
   vm.runInContext(`function ${name}(${args}){${code}}`,c);
  }
+ for(const [name,args] of [['ExportPanelWidth',''],['ExportPanelHeight',''],['UpdateExportBadge',''],['ExportEdit','id,x,y,width,value,tip'],['ExportButton','id,x,y,width,label,tip'],['PaintExportPanel',''],['ExportPanelClick','name']]){
+  vm.runInContext(`function ${name}(${args}){${js(body(exportPanel,name))}}`,c);
+ }
  vm.runInContext(`function Controls(){${js(body(main,'Controls'))}};function Panel(text){${panel}};function PaintEarly(force=false){${paint}};function OnChartEvent(id,lparam,dparam,sparam){${js(body(main,'OnChartEvent'))}}`,c);
  return c;
 }
 test('closed info has no box while the seven controls and a compact green BULL marker remain',()=>{const c=ui();c.Controls();c.Panel('technical');c.PaintEarly(true);assert.deepEqual([...c.objects.values()].filter(x=>x.type==='button').map(x=>x.slot),[0,1,2,3,4,5,6]);assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);const marker=c.objects.get('test_early.dot0');assert.equal(marker?.type,'text-marker');assert.equal(marker.text,'▲ A');assert.equal(marker.OBJPROP_COLOR,'0,115,65');assert.equal(marker.OBJPROP_FONTSIZE,9);assert.equal(c.calls.filter(x=>x.signal).length,0);assert(!c.objects.has('test_early.header'));});
+test('dual keeps a single M1 marker and identifies its role and closed M3 environment',()=>{
+ const c=ui();c.EarlyMode=2;c.dualFastFacts=[{setup:2,m3Closed:120,cloud3:1}];
+ c.earlyEvents[0].spaceR=.75;c.PaintEarly(true);
+ const m=c.objects.get('test_early.dot0');
+ assert.equal(m.text,'▲ A');assert.match(m.tooltip,/M1表示専用.*上位帯反転.*確定M3雲.*0.75R/);
+ assert.equal([...c.objects.values()].filter(x=>x.type==='text-marker').length,1);
+ c._Period=3;c.PaintEarly(true);assert(!c.objects.has('test_early.dot0'));
+});
+test('M3 with original M1 keeps the exact signal, reducing a caution to a compact dot',()=>{
+ const c=ui();c.EarlyMode=1;c.CompactM1Cautions=true;c.settingsOpen=true;c.Controls();
+ assert.equal(c.objects.get('test_early').text,'M1＋M3');assert.equal(c.objects.get('test_earlyNotify').text,'M3通知');
+ Object.assign(c.earlyEvents[0],{grade:1,spaceR:.2});
+ const original=JSON.stringify(c.earlyEvents);c.PaintEarly(true);
+ const m=c.objects.get('test_early.dot0');
+ assert.equal(m.text,'●');assert.equal(m.OBJPROP_FONTSIZE,6);assert.match(m.tooltip,/従来M1表示専用.*上位余地不足/);
+ assert.equal(JSON.stringify(c.earlyEvents),original);
+});
+function m3Ui(side=1) {
+ const c=ui();c.EarlyMode=1;
+ Object.assign(c.earlyEvents[0],{source:300,closed:360,episode:360,side,spaceR:.94,grade:1});
+ c.dualMain=[{...c.earlyEvents[0],source:180,boundary:3998,atrBefore:1.5}];
+ c.dualMainFacts=[{setup:5,pairMoveATR:.5,cloud3:side}];
+ c.dualM3=[{time:180,low:3998.5,high:4001.5}];
+ return c;
+}
+test('M1 shows native M3 at the decision close with independent rank, space and timing, without moving the original M1 arrow',()=>{
+ for(const side of [1,-1]) {
+  const c=m3Ui(side);c.Controls();c.PaintEarly(true);
+  const orig=c.objects.get('test_early.dot0'),m=c.objects.get('test_early.m3.360');
+  assert.equal(orig.text,side>0?'▲':'▼');assert.equal(orig.time,360);
+  assert.equal(m.text,side>0?'M3 BULL B':'M3 BEAR B');assert.equal(m.time,360);
+  assert.equal(m.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);assert((orig.price-m.price)*side>.5);
+  assert.match(m.tooltip,/押し戻りから再始動.*2本 0.50 ATR/);assert.match(m.tooltip,/M3終値境界/);
+  assert.match(m.tooltip,/通知ランク未満/);assert.equal(c.calls.length,0);
+  c.EarlyMode=3;c.Controls();c.PaintEarly(true);
+  assert.equal(c.objects.get('test_early').text,'初動M3');assert(!c.objects.has('test_early.dot0'));
+  assert.equal(c.objects.get('test_early.m3.360').text,m.text);
+  c.EarlyMode=0;c.PaintEarly(true);assert(!c.objects.has('test_early.m3.360'));
+  const classic=c.objects.get('test_early.dot0');
+  assert.match(orig.tooltip,/従来M1表示専用/);assert(!classic.tooltip.includes('表示専用'));
+  assert.deepEqual({...classic,tooltip:orig.tooltip},orig);
+ }
+});
+test('native M3 signals and turns keep their exact confirmation time on all 21 periods, without adding notices',()=>{
+ const periods=[1,2,3,4,5,6,10,12,15,20,30,16385,16386,16387,16388,16390,16392,16396,16408,32769,49153];
+ for(const side of [1,-1])for(const mode of [1,2,3]){
+  const c=m3Ui(side);c.EarlyMode=mode;c.dualFastFacts=[{setup:2,m3Closed:360,cloud3:side}];
+  c.dualSteps=[{side,change:2,level:3995,broken:3999,closed:360,began:360,price:4000}];
+  c.dualWritable=false;c.earlyStoreOK=false;
+  const original=JSON.stringify([c.dualMain,c.dualSteps,c.dualM3]);
+  for(const p of [...periods,1]){
+   c._Period=p;c.Controls();c.PaintEarly(true);
+   const mark=c.objects.get('test_early.m3.360'),turn=c.objects.get('test_early.turn3.360');
+   assert.equal(mark.text,side===1?'M3 BULL B':'M3 BEAR B');assert.equal(mark.time,360);
+   assert.equal(turn.text,side===1?'M3 転換↑':'M3 転換↓');assert.equal(turn.time,360);
+   assert.equal(mark.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);assert.equal(turn.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);
+   const m1=p===1&&mode!==3;
+   assert.equal(c.objects.has('test_early.dot0'),m1);
+   assert.equal(c.objects.get('test_early').text,m1?'M1＋M3':'初動M3');
+   assert.equal(c.objects.get('test_early').tooltip.includes('緑▲'),m1);
+   assert.equal(c.calls.length,0);
+  }
+  assert.equal(JSON.stringify([c.dualMain,c.dualSteps,c.dualM3]),original);
+ }
+});
+test('long charts group only the same display bar, event kind and direction; ranks and closes survive a period change',()=>{
+ const c=m3Ui();c._Period=15;c.TimeToString=String;
+ c.iBarShift=(_symbol,period,time,exact)=>{assert.equal(period,15);assert.equal(exact,false);return 1-Math.floor(time/900);};
+ const entry=c.dualMain[0],fact=c.dualMainFacts[0],source=c.dualM3[0];
+ const times=[180,360,540,720,900,1080];
+ c.dualMain=times.map((closed,i)=>({...entry,source:closed-180,closed,episode:closed,grade:i===0?3:1,side:i===2?-1:1}));
+ c.dualM3=times.map(t=>({...source,time:t-180}));
+ c.dualMainFacts=times.map(()=>({...fact}));
+ c.dualSteps=times.map(closed=>({closed,side:1,change:closed===720?2:0,price:4000,broken:3999,level:3995}));
+ c.dualClosed=c.earlyProcessed=900;
+ c.labelBoxes=[{left:450,right:650,top:330,bottom:360}];
+ const labels=()=>[...c.objects.keys()].filter(k=>k.includes('early.m3.')).sort();
+ c.PaintEarly(true);
+ assert.deepEqual(labels(),[540,720,900].map(t=>'test_early.m3.'+t));
+ assert.equal(c.objects.get('test_early.m3.540').text,'M3 BEAR B');
+ const latest=c.objects.get('test_early.m3.720');
+ assert.equal(latest.text,'M3 BULL B ×3');assert.equal(latest.time,720);
+ assert.match(latest.tooltip,/確定 720 broker/);assert.match(latest.tooltip,/360 M3 BULL B\n180 M3 BULL S/);
+ assert.equal(c.objects.get('test_early.turn3.720').text,'M3 転換↑');
+ assert.equal(c.objects.get('test_early.m3.900').text,'M3 BULL B');
+ const prices=['m3.720','turn3.720','m3.900'].map(n=>c.objects.get('test_early.'+n).price);
+ assert.equal(new Set(prices).size,3);assert.equal(c.labelBoxes.length,1);
+ c.EarlyDisplayCount=3;c.PaintEarly(true);assert.equal(c.objects.get('test_early.m3.720').text,'M3 BULL B');
+ c.EarlyDisplayCount=16;c._Period=3;c.PaintEarly(true);
+ assert.deepEqual(labels(),times.slice(0,-1).map(t=>'test_early.m3.'+t));assert.equal(c.objects.get('test_early.m3.180').text,'M3 BULL S');
+ assert.equal(c.objects.get('test_early.m3.720').text,'M3 BULL B');
+ c.showEarly=false;c.PaintEarly(true);assert.deepEqual(labels(),[]);assert(!c.objects.has('test_early.turn3.720'));
+});
+test('M3 overlay never requires an M1 marker or a live notice, never draws a forming bar, and clears on toggle',()=>{
+ const c=m3Ui();c.earlyWaveLabels=[];c.earlyNotify=false;
+ const mark=()=>{c.PaintEarly(true);return c.objects.get('test_early.m3.360');};
+ assert.match(mark().tooltip,/通知OFF/);
+ for(const [k,v] of [['dualClosed',359],['earlyProcessed',359],['dualReady',false],['earlyReady',false],['showEarly',false],['EarlyMinimumDisplayRank',2]]){
+  const prev=c[k];c[k]=v;assert(!mark());c[k]=prev;assert(mark());
+ }
+ c.dualMain.push({...c.dualMain[0],source:360,closed:540,type:3});c.dualClosed=540;c.earlyProcessed=540;
+ assert.match(mark().tooltip,/境界通過/);assert(!c.objects.has('test_early.m3.540'));
+ c.dualM3=[];assert(!mark());
+});
 test('one info button opens and closes all explanatory text without changing initial signals or notifications',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,1);assert.equal(c.objects.get('test_panel0')?.text,'M1 BULL A');assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);c.OnChartEvent(2,0,0,'test_details');assert.equal([...c.objects.values()].filter(x=>x.type==='box').length,0);assert.equal(c.showEarly,true);assert.equal(c.earlyNotify,true);});
-test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,20);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_weakZones');assert.equal(c.showWeakZones,true);assert.deepEqual(c.calls.filter(x=>x.persist).at(-1).persist,['same-settings.weakz',1]);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,7);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('settings expand and collapse actual secondary controls without toggling their features',()=>{const c=ui();c.Controls();c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,21);assert.equal(c.objects.get('test_exportSetup').slot,20);assert(c.objects.has('test_earlyNotify'));c.OnChartEvent(2,0,0,'test_bb');assert.equal(c.showBB,false);c.OnChartEvent(2,0,0,'test_weakZones');assert.equal(c.showWeakZones,true);assert.deepEqual(c.calls.filter(x=>x.persist).at(-1).persist,['same-settings.weakz',1]);c.OnChartEvent(2,0,0,'test_settings');assert.equal([...c.objects.values()].filter(x=>x.type==='button').length,7);assert.equal(c.showBB,false);assert.equal(c.earlyNotify,true);assert.equal(c.showDetails,false);});
+test('AI settings preserve the draft through redraws, saves and rejected applies; the manual button stays independent',()=>{
+ const c=ui(260),click=name=>c.OnChartEvent(2,0,0,'test_'+name),get=name=>c.objects.get('test_'+name);
+ c.Controls();
+ assert.equal(get('export').text,'AI保存');
+ assert.match(get('export').tooltip,/表示設定/);
+ click('settings');click('exportSetup');
+ assert.equal(get('ai.folder').text,'MultiAnalyzerGold');
+ assert.equal(get('ai.minutes').text,'5');
+ assert.equal(get('ai.auto').text,'自動 OFF');
+ assert.equal(get('ai.replace').text,'自動：上書き');
+ assert.equal(get('ai.manual').text,'手動：上書き');
+ assert.match(get('export').tooltip,/手動保存 上書き.*別ファイル/);
+ assert.equal(get('ai.jst').text,'全取引時間');
+ get('ai.folder').text='../Gold';
+ get('ai.minutes').text='1441';
+ click('ai.auto');click('ai.replace');click('ai.jst');
+ c.OnChartEvent(1,0,0,'');
+ click('export');
+ assert.equal(c.calls.filter(x=>x==='export').length,1);
+ assert.equal(c.aiEnabled,false);
+ assert.equal(get('ai.auto').text,'自動 ON');
+ assert.equal(get('ai.replace').text,'自動：履歴');
+ assert.equal(get('ai.manual').text,'手動：上書き');
+ assert.match(get('ai.jst').text,/JST/);
+ click('ai.apply');
+ assert.match(get('ai.status').text,/保存先/);
+ assert.equal(c.aiFolder,'MultiAnalyzerGold');
+ get('ai.folder').text='Review/Gold';
+ click('ai.apply');
+ assert.match(get('ai.status').text,/1440/);
+ get('ai.minutes').text='15';
+ const editor=get('ai.minutes');
+ c.aiStatus='手動保存済み';c.aiLastFile='MultiAnalyzerGold/MT5-GOLD-001.json';c.UpdateExportBadge();
+ assert.equal(get('ai.minutes'),editor);
+ assert.equal(editor.text,'15');
+ assert.match(get('ai.status').text,/1440/);
+ assert(get('export').tooltip.includes(c.aiLastFile));
+ click('ai.apply');
+ assert.deepEqual(c.calls.filter(x=>x.apply).at(-1).apply,['Review/Gold','15',true,false,true,true]);
+ assert(!get('ai.box'));
+ assert.equal(get('export').text,'AI保存 自動');
+ assert.match(get('export').tooltip,/Review\/Gold/);
+ assert.match(get('export').tooltip,/15分ごと.*履歴.*翌2時/);
+ click('exportSetup');
+ assert.equal(get('ai.minutes').text,'15');
+ assert.equal(get('ai.folder').text,'Review/Gold');
+ click('ai.auto');click('ai.cancel');
+ assert.equal(c.aiEnabled,true);
+ click('exportSetup');click('ai.auto');click('ai.apply');
+ assert.equal(c.aiEnabled,false);
+ assert.equal(get('export').text,'AI保存');
+ click('export');
+ assert.equal(c.calls.filter(x=>x==='export').length,2);
+});
+test('manual and scheduled overwrite modes commit independently and cancel discards the manual draft',()=>{
+ const c=ui(),click=name=>c.OnChartEvent(2,0,0,'test_'+name),get=name=>c.objects.get('test_'+name);
+ c.Controls();click('settings');click('exportSetup');
+ click('ai.manual');c.OnChartEvent(1,0,0,'');
+ assert.equal(get('ai.manual').text,'手動：履歴');
+ assert.equal(get('ai.replace').text,'自動：上書き');
+ assert.equal(c.aiManualReplace,true);
+ click('ai.apply');
+ assert.deepEqual(c.calls.filter(x=>x.apply).at(-1).apply,['MultiAnalyzerGold','5',false,true,false,false]);
+ assert.match(get('export').tooltip,/手動保存 履歴/);
+ assert.match(get('export').tooltip,/自動保存 OFF.*上書き/);
+ click('exportSetup');click('ai.manual');click('ai.cancel');
+ assert.equal(c.aiManualReplace,false);
+ click('exportSetup');assert.equal(get('ai.manual').text,'手動：履歴');
+ click('ai.auto');click('ai.replace');click('ai.apply');
+ assert.equal(c.aiEnabled,true);assert.equal(c.aiReplace,false);assert.equal(c.aiManualReplace,false);
+ click('exportSetup');click('ai.manual');click('ai.apply');
+ assert.equal(c.aiManualReplace,true);assert.equal(c.aiReplace,false);assert.equal(c.aiEnabled,true);
+});
+test('AI settings fit the chart, report save status and yield to price alerts or collapsed settings',()=>{
+ for(const width of [220,243,244,260,331,332,343,344,440,828,1838]){
+  const c=ui(width),click=name=>c.OnChartEvent(2,0,0,'test_'+name),get=name=>c.objects.get('test_'+name);
+  c.Controls();click('settings');click('environment');
+  const top=c.PanelTop();
+  click('priceAlert');assert(get('priceForm.input'));
+  click('exportSetup');assert(!get('priceForm.input'));
+  assert.equal(get('ai.box').OBJPROP_YDISTANCE,top);
+  assert.equal(c.PanelTop(),top+c.ExportPanelHeight());
+  assert(get('ai.minutes').OBJPROP_XSIZE>=36);
+  const controls=[...c.objects].filter(([id])=>id.startsWith('test_ai.')&&id!=='test_ai.box');
+  for(const [id,a] of controls)for(const [other,b] of controls)if(id!==other){
+   const apart=(p,q)=>p.OBJPROP_XDISTANCE+p.OBJPROP_XSIZE<=q.OBJPROP_XDISTANCE||p.OBJPROP_YDISTANCE+p.OBJPROP_YSIZE<=q.OBJPROP_YDISTANCE;
+   assert(apart(a,b)||apart(b,a),width+' '+id+' '+other);
+  }
+  for(const [id,obj] of c.objects)if(id.startsWith('test_ai.')){
+   assert(obj.OBJPROP_XSIZE>0 && obj.OBJPROP_XDISTANCE+obj.OBJPROP_XSIZE<=width,id);
+   assert(obj.OBJPROP_YDISTANCE+obj.OBJPROP_YSIZE<c.PanelTop(),id);
+  }
+  c.aiStatus='あいうえおかきくけこさしすせそたちつてとなにぬね';
+  c.UpdateExportBadge();
+  assert.equal(get('ai.status').text+(get('ai.status2')?.text||''),c.aiStatus);
+  assert.equal(get('ai.status').tooltip,c.aiStatus);
+  get('ai.minutes').text='90';
+  click('priceAlert');assert(!get('ai.box'));assert(get('priceForm.input'));
+  click('exportSetup');assert.equal(get('ai.minutes').text,'5');
+  click('settings');assert(!get('ai.box'));assert(!get('exportSetup'));
+  click('settings');assert.equal(c.PanelTop(),top);
+  assert(!c.calls.some(x=>x.apply));
+ }
+});
 test('price alert validates the tick grid, arms from either side and triggers once on a fresh crossing',()=>{
  const c=ui(260);
  c.Controls();
@@ -144,6 +382,24 @@ test('optional environment preserves divergent cloud and structure and withholds
 });
 test('responsive slots stay on the chart and release the unused explanation height',()=>{for(const width of [260,440,648,828,1838]){const c=ui(width);for(const expanded of [false,true]){const columns=c.MAHomeColumns(width),count=c.MAHomeControlCount(expanded);for(let slot=0;slot<count;slot++){assert(12+(slot%columns)*100+96<=width);assert(22+Math.floor(slot/columns)*30+26<c.MAHomePanelTop(width,expanded));}}assert(c.MAHomePanelTop(width,false)<=c.MAHomePanelTop(width,true));}assert.equal(ui().MAHomePanelTop(828,false),58);});
 test('presentation never consumes or rewrites source events and frozen P/EXIT and ledger cores remain home.7 bytes',()=>{const c=ui();const events=JSON.stringify(c.earlyEvents);for(const name of ['details','settings','early','early','details','settings'])c.OnChartEvent(2,0,0,'test_'+name);assert.equal(JSON.stringify(c.earlyEvents),events);assert.match(main,/showDetails=InitialDetails;settingsOpen=false;/);assert(!main.includes('showDetails=GlobalVariableCheck'));assert(main.includes('ObjectsDeleteAll(0,"MAGold_"+IntegerToString(ChartID())+"_");'));assert(main.includes('showMorning=InitialMorningMap;'));assert(main.includes('earlyNotify=GlobalVariableCheck(key+".earlyNotify")'));
- const script="import zipfile,pathlib;z=zipfile.ZipFile('downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip');p=pathlib.Path('mt5/home');names=['MAFlowCore.mqh','MAZoneCore.mqh','MAHistoryCore.mqh','MAResponseCore.mqh','MABrokerCost.mqh','MAZoneImportance.mqh','MAPDisplayCore.mqh','MADayMapCore.mqh','MAMorningCore.mqh','MAMorningView.mqh','MAEarlyLedgerView.mqh','MAEarlyExitsView.mqh','MAEarlyContinuityView.mqh'];[(None if (p/n).read_bytes().replace(b'\\r\\n',b'\\n')==z.read(n).replace(b'\\r\\n',b'\\n') else (_ for _ in ()).throw(Exception(n))) for n in names];print('unchanged cores and acquisition/export verified')";
+ // Only the JSON export writer changed. All ledger writes and bytes around it must still match home.7.
+ const script="import zipfile,pathlib;z=zipfile.ZipFile('downloads/MultiAnalyzerGoldHome-1.0.0-home.7.zip');p=pathlib.Path('mt5/home');names=['MAFlowCore.mqh','MAZoneCore.mqh','MAHistoryCore.mqh','MAResponseCore.mqh','MABrokerCost.mqh','MAZoneImportance.mqh','MAPDisplayCore.mqh','MADayMapCore.mqh','MAMorningCore.mqh','MAMorningView.mqh','MAEarlyLedgerView.mqh','MAEarlyExitsView.mqh','MAEarlyContinuityView.mqh']\ndef checked(n):\n data=(p/n).read_bytes()\n if n=='MAEarlyExitsView.mqh':\n  assert data.count(b'AiWrite(file,')==z.read(n).count(b'FileWriteString(file,')\n  data=data.replace(b'AiWrite(file,',b'FileWriteString(file,')\n return data\n[(None if checked(n).replace(b'\\r\\n',b'\\n')==z.read(n).replace(b'\\r\\n',b'\\n') else (_ for _ in ()).throw(Exception(n))) for n in names];print('unchanged cores and acquisition/export verified')";
  const r=cp.spawnSync('python',['-c',script],{cwd:root,encoding:'utf8',windowsHide:true});assert.equal(r.status,0,r.stderr);
+});
+
+test('M3 structure turns have their own muted marker at confirmation, independent of M1, B grades and notifications',()=>{
+ const c=m3Ui();c.earlyWaveLabels=[];c.EarlyMinimumDisplayRank=2;
+ c.dualSteps=[{side:-1,change:2,level:4100,broken:4001,closed:360,began:360,price:4000}];
+ const mark=()=>{c.PaintEarly(true);return c.objects.get('test_early.turn3.360');};
+ assert.equal(mark().text,'M3 転換↓');assert.equal(mark().time,360);
+ assert.match(mark().tooltip,/表示のみ.*再構築/);assert.match(c.DualStructureStatus(),/下向き.*4100.00/);
+ assert(!c.objects.has('test_early.m3.360'));assert.equal(c.calls.length,0);
+ c.dualSteps[0].change=1;assert(!mark());c.dualSteps[0].change=3;assert(!mark());
+ c.dualSteps[0].change=2;c.dualSteps[0].side=1;assert.equal(mark().text,'M3 転換↑');
+ c.dualClosed=359;assert(!mark());c.dualClosed=360;
+ c.EarlyMinimumDisplayRank=1;c.dualMainFacts[0].breakoutPriority=true;
+ c.ShowM3Structure=false;assert(!mark());assert.equal(c.DualStructureStatus(),'');
+ assert.match(c.objects.get('test_early.m3.360').tooltip,/境界はM3の直前8本/);
+ c.dualMainFacts[0].breakoutPriority=false;c.dualMainFacts[0].counterReaction=true;
+ mark();assert.match(c.objects.get('test_early.m3.360').tooltip,/逆行反応/);
 });

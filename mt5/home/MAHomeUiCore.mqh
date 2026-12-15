@@ -4,7 +4,7 @@
 int MAHomeColumns(const int width) {
  return (int)MathMax(1,MathMin(7,MathFloor((width-24)/100.0)));
 }
-int MAHomeControlCount(const bool expanded) {return expanded?20:7;}
+int MAHomeControlCount(const bool expanded) {return expanded?21:7;}
 int MAHomePanelTop(const int width,const bool expanded) {
  int columns=MAHomeColumns(width);
  return 28+(int)MathCeil((double)MAHomeControlCount(expanded)/columns)*30;
