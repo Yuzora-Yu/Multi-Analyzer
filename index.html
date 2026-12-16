@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=workspace-ai-guide1">
+  <link rel="stylesheet" href="styles.css?v=chart-home25-1">
   <link rel="alternate" type="text/plain" href="gold-ai-guide.txt" title="GOLDのAI分析ガイドと回答テンプレート">
   <script defer src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
   <script defer src="market-feed.js?v=4.3.3-session"></script>
@@ -22,7 +22,8 @@
   <script defer src="strategy-core.js?v=4.3.4"></script>
   <script defer src="early-alert-core.js?v=early-v2-web1"></script>
   <script defer src="early-alert-view.js?v=early-v2-1"></script>
-  <script defer src="early-alert-controller.js?v=early-v2-1"></script>
+  <script defer src="early-alert-controller.js?v=chart-home25-1"></script>
+  <script defer src="early-m3-core.js?v=chart-home25-1"></script>
   <script defer src="zone-focus.js?v=1"></script>
   <script defer src="zone-view.js?v=1"></script>
   <script defer src="zone-geometry.js?v=1"></script>
@@ -37,10 +38,14 @@
   <script defer src="day-map.js?v=1"></script>
   <script defer src="snapshot-health.js?v=3-session-copy"></script>
   <script defer src="review-pack.js?v=4.3.4-ai-guide1"></script>
-  <script defer src="chart-evidence.js?v=4.3.4-exit-layout1"></script>
-  <script defer src="marker-details.js?v=3-exit-blue"></script>
+  <script defer src="chart-evidence.js?v=chart-home25-1"></script>
+  <script defer src="marker-details.js?v=chart-home25-1"></script>
+  <script defer src="xm-ribbon.js?v=chart-home25-1"></script>
+  <script defer src="xm-zones.js?v=chart-home25-1"></script>
+  <script defer src="xm-signals.js?v=chart-home25-1"></script>
+  <script defer src="xm-chart.js?v=chart-home25-1"></script>
   <script defer src="demo-panel.js?v=4-pending-window"></script>
-  <script defer src="app.js?v=4.3.5-home21"></script>
+  <script defer src="app.js?v=chart-home25-1"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -80,7 +85,7 @@
         <div class="chart-toolbar">
           <div class="chart-title-block">
             <span class="eyebrow">MARKET MAP</span>
-            <h1 id="chartTitle">GOLD / 15m</h1>
+            <h1 id="chartTitle">GOLD / 3m</h1>
           </div>
 
           <div class="header-quote" aria-live="polite">
@@ -90,14 +95,15 @@
 
           <div class="timeframes" role="group" aria-label="執行時間足">
             <button data-tf="1m" type="button" title="1分足・タイミング">1m</button>
+            <button data-tf="3m" class="active" type="button" title="3分足・初動">3m</button>
             <button data-tf="5m" type="button" title="5分足・タイミング">5m</button>
-            <button data-tf="15m" class="active" type="button" title="15分足・共通判定">15m</button>
+            <button data-tf="15m" type="button" title="15分足・共通判定">15m</button>
             <button data-tf="1h" type="button" title="1時間足・環境">1H</button>
             <button data-tf="4h" type="button" title="4時間足・環境">4H</button>
             <button data-tf="1d" type="button" title="日足・環境">日足</button>
           </div>
 
-          <label class="history-control">表示 <select id="chartRange" aria-label="チャート表示本数"><option value="60">60本</option><option value="90">90本</option><option value="140">140本</option><option value="300" selected>300本</option><option value="0">全履歴</option></select><span id="historyCount"></span></label>
+          <label class="history-control">表示 <select id="chartRange" aria-label="チャート表示本数"><option value="60">60本</option><option value="90">90本</option><option value="140" selected>140本</option><option value="300">300本</option><option value="0">全履歴</option></select><span id="historyCount"></span></label>
           <div class="legend" aria-label="チャート凡例">
             <span class="ema20">EMA20</span><span class="ema50">EMA50</span><span class="bb-legend">BB(20,2)</span>
           </div>
@@ -117,14 +123,48 @@
               <button id="chartZoomIn" type="button" aria-label="チャートを拡大">＋</button>
               <button id="chartReset" type="button">最新へ</button>
               <div class="chart-layers" role="group" aria-label="チャートの表示設定">
-                <button id="chartBands" class="ghost-button" type="button" aria-pressed="true" aria-label="ボリンジャーバンド表示" title="BB（20期間・±2σ）を表示・非表示">BB</button>
+                <button id="xmEarly" class="ghost-button xm-only" type="button" aria-pressed="true" title="初動サインの表示">初動</button>
+                <button id="xmPe" class="ghost-button xm-only" type="button" aria-pressed="true" title="PとEXITの表示">P/EXIT</button>
                 <button id="chartReversal" class="ghost-button" type="button" aria-pressed="true" aria-label="SMC・反転候補帯の表示" title="SMCの帯と反転候補帯をまとめて表示・非表示">反転帯</button>
+                <details id="xmSettings">
+                  <summary>表示設定</summary>
+                  <div class="xm-options">
+                    <div class="xm-style" role="group" aria-label="チャートのスタイル">
+                      <button type="button" data-xm-style="home" aria-pressed="true">XM風・白</button>
+                      <button type="button" data-xm-style="classic" aria-pressed="false">従来・ダーク</button>
+                    </div>
+                    <div class="xm-options-row">
+                <button id="chartBands" class="ghost-button" type="button" aria-pressed="true" aria-label="ボリンジャーバンド表示" title="BB（20期間・±2σ）を表示・非表示">BB</button>
                 <label class="history-control vwap-control"><select id="chartVwap" aria-label="VWAPの表示" title="Bybitの取得済み確定足と出来高で計算。日次はUTC 0時（日本時間9時）を境に、直近2日分を表示します。">
                   <option value="day">日次VWAP (UTC)</option>
                   <option value="rolling">ローリングVWAP</option>
                   <option value="off">VWAP非表示</option>
                 </select></label>
+                    </div>
+                    <div class="xm-only xm-options-grid">
+                      <label><input type="checkbox" data-xm="cloud">雲</label>
+                      <label><input type="checkbox" data-xm="ribbon">EMAリボン</label>
+                      <label><input type="checkbox" data-xm="showMA">EMA20・50</label>
+                      <label><input type="checkbox" data-xm="profile">価格帯出来高</label>
+                      <label><input type="checkbox" data-xm="zoneLabels">帯の文字</label>
+                      <label><input type="checkbox" data-xm="weak">Dの帯も表示</label>
+                      <label><input type="checkbox" data-xm="allFrames">下位足の帯</label>
+                      <label><input type="checkbox" data-xm="classicMarks">従来の構造・矢印</label>
+                      <label><input type="checkbox" data-xm="m1">M1 三角</label>
+                      <label><input type="checkbox" data-xm="m3">M3 初動</label>
+                      <label><input type="checkbox" data-xm="counter">M1 逆行も表示</label>
+                      <label>初動 <select data-xm="rank" aria-label="初動の最低表示ランク"><option value="C">すべて</option><option value="B">B以上</option><option value="A">A以上</option><option value="S">Sのみ</option></select></label>
+                      <label><input type="checkbox" data-xm="structure">M3 転換</label>
+                      <label><input type="checkbox" data-xm="warnings">M3 警戒 A!</label>
+                      <label><input type="checkbox" data-xm="recovery">M3 反転候補</label>
+                    </div>
+                    <small class="xm-only">時刻は日本時間。紫の線は表示足の確定値から計算し、日次は9時にリセット。M3初動には連続した確定M1を3本ずつ使用し、判定用VWAPはM1で計算します。BybitとXMでは価格・出来高・日付の区切りが異なります。初動と帯のランクは別基準です。</small>
+                    <button id="xmDone" type="button">閉じる</button>
+                  </div>
+                </details>
               </div>
+              <span id="xmVwap" title="表示足の確定値で計算。日次は日本時間9時から"></span>
+              <span id="xmStatus" class="xm-only" title="Bybit XAUUSDT・確定M1から合成したM3の履歴"></span>
               <div class="market-hud" aria-label="マーケット概要">
                 <div class="hud-primary">
                   <span>SESSION</span><strong id="sessionName">—</strong>
@@ -137,6 +177,7 @@
               </div>
             </div>
             <div class="chart-container" id="chartContainer">
+              <div id="xmTip" role="tooltip" hidden></div>
               <div class="chart-loading" id="chartLoading"><span class="spinner"></span><span>マーケットデータ取得中</span></div>
             </div>
 
@@ -173,7 +214,7 @@
               <section class="insight-page active" data-insight-page="zones" aria-label="候補帯と確認条件">
                 <div class="zone-views" role="group" aria-label="候補帯の表示内容">
                   <button type="button" data-zone-view="all" aria-pressed="true">すべて</button>
-                  <button type="button" data-zone-view="early" aria-pressed="false">M1初動</button>
+                  <button type="button" data-zone-view="early" aria-pressed="false">初動</button>
                   <button type="button" data-zone-view="reversal" aria-pressed="false">反転帯</button>
                   <button type="button" data-zone-view="trend" aria-pressed="false">上位足</button>
                 </div>
@@ -181,7 +222,10 @@
                   <div class="smc-context market-map" id="checkpointStatus" aria-live="polite" hidden></div>
                   <div class="smc-context market-map market-brief" id="marketBrief" data-zone-section="overview" aria-live="polite"></div>
                   <div class="smc-context market-map" id="dayMap" data-zone-section="overview" aria-live="polite"></div>
-                  <div class="smc-context market-map early-context" id="earlyContext" data-zone-section="early" aria-live="polite">M1初動の取得待ち</div>
+                  <div data-zone-section="early" id="earlyGroup">
+                    <div class="smc-context early-context xm-only" id="xmEarlyDetails"></div>
+                    <div class="smc-context market-map early-context" id="earlyContext" data-zone-section="early" aria-live="polite">M1初動の取得待ち</div>
+                  </div>
                   <div class="smc-context market-map reversal-context" id="reversalContext" data-zone-section="reversal" aria-live="polite"></div>
                   <div class="smc-context market-map price-response" id="priceResponse" data-zone-section="reversal" aria-live="polite"></div>
                   <div class="smc-context market-map" id="marketMap" data-zone-section="reversal" aria-live="polite"></div>

@@ -43,11 +43,11 @@ test('structure display filters only unsupported or out-of-view events, not near
 
 test('short-frame timing keeps direction, ribbon disagreement and historical turn close separate from P',()=>{
  const time=Date.parse('2026-10-16T02:00:00Z');
- for(const minutes of [1,5]){
+ for(const minutes of [1,3,5]){
   const history=[{time,direction:1,ribbon:1,switched:true},{time:time+minutes*60000,direction:1,ribbon:-1,switched:false}];
   const a={generatedAt:time+minutes*120000,state:'NO_TRADE',actionable:false,exec:{intervalMinutes:minutes,quality:{stale:false},candles:history.map(row=>({time:row.time})),flow:{history,latest:history.at(-1)}}},before=structuredClone(a);
   const summary=E.timingSummary(a);assert.match(summary.headline,new RegExp(minutes+'分：上向き保持 / リボン 赤'));
-  assert.match(summary.detail,/新規P条件は15分足で確認/);assert.match(summary.detail,new RegExp(minutes===1?'11:01':'11:05'));assert.deepEqual(a,before);
+  assert.match(summary.detail,/新規P条件は15分足で確認/);assert.match(summary.detail,new RegExp('11:0'+minutes));assert.deepEqual(a,before);
  }
 });
 

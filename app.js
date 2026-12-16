@@ -15,6 +15,7 @@
   };
   const TF = {
     '1m': { minutes: 1, api: '1m', label: '1m', limit: 1000 },
+    '3m': { minutes: 3, api: '3m', label: '3m', limit: 1000 },
     '5m': { minutes: 5, api: '5m', label: '5m', limit: 1000 },
     '15m': { minutes: 15, api: '15m', label: '15m', limit: 1000 },
     '1h': { minutes: 60, api: '1h', label: '1H', limit: 1000 },
@@ -37,7 +38,7 @@
   const state = {
     instrumentId: 'gold',
     hideMarkerLabels: false,
-    tf: Object.hasOwn(TF, INITIAL_PARAMS.get('tf')) ? INITIAL_PARAMS.get('tf') : '15m',
+    tf: INITIAL_PARAMS.has('snapshot') ? '15m' : Object.hasOwn(TF, INITIAL_PARAMS.get('tf')) ? INITIAL_PARAMS.get('tf') : '3m',
     data: { exec: [], m15: [], h1: [], h4: [] },
     analysis: null,
     snapshot: null,
@@ -166,6 +167,7 @@
 
   async function fetchKlines(tfKey, limit, cfg = currentInstrument()) {
     const asset=cfg.symbol==='XAUUSDT'?'gold':'btc';
+    if(tfKey==='3m'&&asset==='gold')return Core.normalizeCandles(await window.MultiAnalyzerXmChart.loadThree(limit,fetchJson));
     return Core.normalizeCandles(await Feed.load(asset,TF[tfKey].minutes,limit,fetchJson));
   }
 
@@ -174,6 +176,7 @@
     demoPanel?.sync();
     stopRealtime();
     state.marketPaused=true;
+    state.xm?.reset('休場');
     updateLiveHeader();
     $('signalBadge').textContent='GOLD休場';
     $('sheetSummary').textContent='市場再開待ち';
@@ -258,6 +261,7 @@
   async function loadAllData() {
     stopRealtime();
     earlyPanel?.reset();
+    state.xm?.reset(INITIAL_PARAMS.has('snapshot')?'保存の再生':'取得中');
     const loadId = ++state.loadId;
     state.analysisKey = null;
     state.chartFitted = false;
@@ -347,6 +351,11 @@
     if(!Feed.collectionPolicy(state.instrumentId).allowed){renderEarlyWithdrawal();root.textContent='M1初動：GOLD休場・新規判定停止';return;}
     if(!panel){earlyPanel.evaluate();panel=earlyPanel.inspect();}
     const view=panel.result;
+    if(state.xm?.refresh(panel,!state.marketPaused&&!snapshotHealth()?.blocked)&&state.analysis?.exec&&state.chart){
+      state.xm.build(chartCandles(),currentTf().minutes,state.chartMarkers||[]);
+      renderMarkerDetails();
+      state.redrawFlow?.();
+    }
     renderEarlyWithdrawal(panel);
     if(view?.ready&&view.status==='CURRENT_RECONSTRUCTION'&&!earlySourceFresh(view)){
       const message='M1初動：M1の更新停止・初動判定を保留';
@@ -366,7 +375,7 @@
     const series = state.candleSeries;
     const valid = series && state.instrumentId === 'gold' && !state.offlineCsv &&
       !INITIAL_PARAMS.has('snapshot') && !state.marketPaused && !snapshotHealth()?.blocked &&
-      earlySourceFresh(panel?.result);
+      earlySourceFresh(panel?.result)&&(!state.xm?.active||state.xm.showWithdrawal);
     const view = valid ? window.MultiAnalyzerEarlyView.withdrawalLine(panel.result, panel.observation) : null;
     const current = state.earlyWithdrawalLine;
     if (current && view && current.series === series && current.id === view.id && current.price === view.price) return;
@@ -599,7 +608,20 @@
     state.volumeSeries.priceScale().applyOptions({scaleMargins:{top:.87,bottom:0}});
     const canvas=document.createElement('canvas');canvas.className='flow-overlay';container.appendChild(canvas);state.flowCanvas=canvas;
     const reversalCanvas=document.createElement('canvas');reversalCanvas.className='reversal-overlay';reversalCanvas.setAttribute('aria-hidden','true');container.appendChild(reversalCanvas);state.reversalCanvas=reversalCanvas;
-    const redraw=()=>requestAnimationFrame(()=>{if(canvas.isConnected && state.chart && state.analysis?.exec?.flow){renderChartMarkerLabels();window.MultiAnalyzerOverlay.draw(canvas,state.chart,state.candleSeries,state.analysis.exec.candles,state.analysis.exec.flow);window.MultiAnalyzerReversalChart?.draw(reversalCanvas,state.chart,state.candleSeries,chartCandles(),state.reversalContext,state.showReversalBands&&!state.marketPaused&&!snapshotHealth()?.blocked&&Date.now()-(state.reversalContext?.sourceGeneratedAt||0)<=20*60000);}});
+    state.xm?.attach(container);
+    let scheduled=false;
+    const redraw=()=>{
+      if(scheduled)return;
+      scheduled=true;
+      requestAnimationFrame(()=>{
+        scheduled=false;
+        if(!canvas.isConnected||!state.chart||!state.analysis?.exec?.flow)return;
+        renderChartMarkerLabels();
+        if(state.xm?.active){state.xm.draw(chartCandles());return;}
+        window.MultiAnalyzerOverlay.draw(canvas,state.chart,state.candleSeries,state.analysis.exec.candles,state.analysis.exec.flow);
+        window.MultiAnalyzerReversalChart?.draw(reversalCanvas,state.chart,state.candleSeries,chartCandles(),state.reversalContext,state.showReversalBands&&!state.marketPaused&&!snapshotHealth()?.blocked&&Date.now()-(state.reversalContext?.sourceGeneratedAt||0)<=20*60000);
+      });
+    };
     state.redrawFlow=redraw;
     state.chart.timeScale().subscribeVisibleLogicalRangeChange(redraw);
     container.addEventListener('pointermove',redraw);container.addEventListener('wheel',redraw,{passive:true});
@@ -629,7 +651,8 @@
     const latestDay = utcDay(candles.at(-1)?.time);
     const latestSession = sessions.at(-1);
     const firstTime = candles[0]?.time;
-    const partial = utcDay(firstTime) === latestDay && firstTime % 86_400_000 !== 0;
+    const partial = (utcDay(firstTime) === latestDay && firstTime % 86_400_000 !== 0) ||
+      (latestSession?.day===latestDay && latestSession.points[0].time%86400!==0);
     dayOption.textContent = intervalMinutes >= 1440 ? '日次VWAP（分足・時間足用）'
       : dayMode && latestSession?.day !== latestDay ? '日次VWAP（出来高待ち）'
       : dayMode && partial ? '日次VWAP（取得分）' : '日次VWAP (UTC)';
@@ -638,6 +661,7 @@
     state.vwapSeries[0].setData(control.value === 'rolling'
       ? lineData(candles, series.vwap96) : visibleSessions.at(-1)?.points ?? []);
     state.vwapSeries[1].setData(visibleSessions.at(-2)?.points ?? []);
+    state.xm?.vwap(control.value,dayMode?latestSession?.day===latestDay?latestSession.points.at(-1)?.value:null:series.vwap96?.at(-1),partial,intervalMinutes);
   }
 
   function renderChart() {
@@ -660,6 +684,7 @@
     markers.sort((a, b) => a.time - b.time);
     // Keep original explanations so zooming or panning can restore hidden labels.
     state.chartMarkers=markers;
+    state.xm?.build(candles,currentTf().minutes,markers);
     renderMarkerDetails();
     state.markerLayoutKey=null;
     renderChartMarkerLabels();
@@ -667,7 +692,7 @@
     for (const line of state.priceLines) state.candleSeries.removePriceLine(line);
     state.priceLines = [];
     const executionClose=state.analysis.exec.candles.at(-1).time+currentTf().minutes*60000;
-    for(const z of state.showReversalBands?window.MultiAnalyzerEvidence.hourlyZones(state.analysis.h1,executionClose):[]){
+    for(const z of state.showReversalBands&&!state.xm?.useZones?window.MultiAnalyzerEvidence.hourlyZones(state.analysis.h1,executionClose):[]){
       for(const [edge,price] of [['下端',z.low],['上端',z.high]]){
         state.priceLines.push(state.candleSeries.createPriceLine({price,color:z.side==='bull'?'#43d49d':'#ed9851',lineWidth:2,lineStyle:2,axisLabelVisible:true,title:`H1 ${z.side==='bull'?'買':'売'}OB ${edge}`}));
       }
@@ -701,7 +726,8 @@
     if(!markerPanel)return;
     const a=state.analysis,instrument=currentInstrument();
     markerPanel.render(window.MultiAnalyzerMarkerDetails.describe({
-      markers:a?state.chartMarkers||[]:[],candles:a?.exec?.candles||[],intervalMinutes:a?.exec?.intervalMinutes,
+      markers:a?(state.xm?.active?state.xm.markers:state.chartMarkers)||[]:[],candles:a?.exec?.candles||[],intervalMinutes:a?.exec?.intervalMinutes,
+      previous:state.xm?.previous,
       analysisAt:a?.generatedAt,profile:a?.exec?.flow?.profile,asset:state.instrumentId,symbol:instrument.symbol,market:instrument.market,
       mode:state.offlineCsv?'csv':INITIAL_PARAMS.has('snapshot')?'archive':'live',
       state:a?.state||'不明',actionable:Boolean(a?.actionable),blocked:!a||Boolean(a.exec?.quality?.stale)||Boolean(snapshotHealth()?.blocked)||
@@ -711,6 +737,10 @@
 
   function renderChartMarkerLabels() {
     if(!state.chart||!state.candleSeries||!state.flowCanvas)return;
+    if(state.xm?.active){
+      if(state.markerLayoutKey!=='xm'){state.candleSeries.setMarkers([]);state.markerLayoutKey='xm';}
+      return;
+    }
     const scale=state.chart.timeScale(),ctx=state.flowCanvas.getContext('2d');
     ctx.font='12px "JetBrains Mono", "Segoe UI", sans-serif';
     const display=window.MultiAnalyzerEvidence.groupExitLabels(state.chartMarkers||[],state.analysis?.exec);
@@ -734,7 +764,7 @@
     if(!state.chart)return;
     const count=Number($('chartRange').value), n=chartCandles().length;
     if(!count)state.chart.timeScale().fitContent();
-    else state.chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-count),to:n+3});
+    else state.chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-count),to:n+(state.xm?.padding(count)??3)});
   }
 
   function zoomChart(factor) {
@@ -743,6 +773,14 @@
     if(!range)return;
     const next=window.MultiAnalyzerViewport.zoom(range,factor,chartCandles().length);
     if(!next)return;
+    if(state.xm?.active){
+      const latest=chartCandles().length-1;
+      if(range.from<=latest&&latest<=range.to){
+        const span=next.to-next.from;
+        next.to=latest+span*((range.to-latest)/(range.to-range.from));
+        next.from=next.to-span;
+      }
+    }
     state.chart.timeScale().setVisibleLogicalRange(next);
     state.redrawFlow?.();
   }
@@ -1055,7 +1093,7 @@
   function renderZones() {
     for (const series of state.zoneSeries) state.chart.removeSeries(series);
     state.zoneSeries = [];
-    if(!state.showReversalBands)return;
+    if(!state.showReversalBands||state.xm?.useZones)return;
     const m = state.analysis.exec.smc;
     if (!m) return;
     const end = toChartTime(state.data.exec.at(-1).time);
@@ -1160,6 +1198,12 @@
       state.loadId++;
       state.analysisKey = null;
       state.offlineCsv = true;
+      if(typeof earlyPanel!=='undefined')earlyPanel?.reset();
+      state.xm?.reset('CSV');
+      state.snapshot=null;
+      state.reversalContext=null;
+      state.chartFitted=false;
+      state.marketPaused=false;
       demoPanel?.sync();
       refreshServices();
       state.micro = { bid: null, ask: null, spreadBps: null, bookImbalance: 0, markPrice: null, indexPrice: null, basisBps: 0, fundingRate: 0, nextFundingTime: null };
@@ -1362,6 +1406,7 @@
     $('markerLabels').addEventListener('change', event => {
       state.hideMarkerLabels = !event.currentTarget.checked;
       renderChartMarkerLabels();
+      state.redrawFlow?.();
     });
     qsa('[data-insight-tab]').forEach(button => button.addEventListener('click', () => setInsightTab(button.dataset.insightTab)));
     qsa('[data-zone-view]').forEach(button => button.addEventListener('click', () => setZoneView(button.dataset.zoneView)));
@@ -1384,6 +1429,10 @@
     });
     qsa('.timeframes button').forEach(button => button.addEventListener('click', () => {
       if (button.dataset.tf === state.tf) return;
+      if(INITIAL_PARAMS.has('snapshot')){
+        location.assign('?asset=gold&tf='+encodeURIComponent(button.dataset.tf));
+        return;
+      }
       state.tf = button.dataset.tf;
       qsa('.timeframes button').forEach(b => b.classList.toggle('active', b === button));
       destroyChart();
@@ -1418,6 +1467,7 @@
     state.chartResizeFrame = 0;
     if(state.redrawFlow){$('chartContainer').removeEventListener('pointermove',state.redrawFlow);$('chartContainer').removeEventListener('wheel',state.redrawFlow);}
     state.flowCanvas?.remove();state.flowCanvas=null;state.redrawFlow=null;
+    state.xm?.detach();
     state.reversalCanvas?.remove();state.reversalCanvas=null;
     state.chartMarkers=[];state.markerLayoutKey=null;
     renderMarkerDetails();
@@ -1456,6 +1506,7 @@
       read:()=>JSON.parse(localStorage.getItem(EarlyController.STORAGE_KEY)||'null'),
       write:value=>localStorage.setItem(EarlyController.STORAGE_KEY,JSON.stringify(value))})||null;
     markerPanel=window.MultiAnalyzerMarkerDetails?.create($('markerExplanations'))||null;
+    state.xm=window.MultiAnalyzerXmChart?.create(state,earlyPanel,renderChart);
     if (window.matchMedia('(max-width: 1024px)').matches) $('chartRange').value = '90';
     window.MultiAnalyzerReview.init({getAsset:()=>state.instrumentId,getArchiveId:()=>INITIAL_PARAMS.get('snapshot'),onLayout:scheduleChartResize});
     demoPanel=window.MultiAnalyzerDemoPanel?.create({root:$('demoPanel'),fetchJson,getContext:demoContext,baseUrl:CLOUD})||null;

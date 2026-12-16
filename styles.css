@@ -700,3 +700,57 @@ button { color: inherit; -webkit-tap-highlight-color: transparent; }
  .header-actions .connection-pill span:last-child{display:none}
  .workspace-modes .mt5-link svg{display:none}
 }
+
+/* Home chart. Keep the chart itself full width on a phone. */
+html:not(.xm-home) .xm-only{display:none!important}
+.xm-home .chart-container{background:white}
+.xm-signals{position:absolute;inset:0;pointer-events:none;z-index:4}
+#xmTip{position:absolute;z-index:6;left:8px;width:max-content;max-width:min(94%,460px);white-space:pre-line;
+  font-size:12px;line-height:1.6;padding:8px 12px;pointer-events:none;color:#eff6ff;background:#101d2ff5;
+  border-radius:5px;box-shadow:0 2px 12px #162f551c;overflow-wrap:anywhere}
+.chart-layers{flex-shrink:0}
+.chart-layers>button,.chart-layers summary{font-size:12px;line-height:1.2}
+.chart-layers summary{min-height:34px;display:flex;align-items:center;padding:0 8px;cursor:pointer;border:1px solid #33465b;
+  background:#101a27;list-style:none;border-radius:6px;white-space:nowrap;color:#d2def0}
+.chart-layers summary::-webkit-details-marker{display:none}
+.chart-layers summary::after{content:'＋';margin-left:4px}
+.chart-layers details[open] summary::after{content:'−'}
+.chart-layers button[aria-pressed=true]{color:#acd7ff;border-color:#4f7395}
+.chart-layers .xm-options{position:absolute;z-index:12;top:45px;left:6px;max-height:calc(100% - 52px);
+  padding:14px;width:min(345px,calc(100% - 12px));border:1px solid #425972;border-radius:10px;
+  background:#0e1724;color:#e6effb;box-shadow:0 8px 30px #08112055;overflow:auto;overscroll-behavior:contain}
+.xm-options-row,.xm-style{display:flex;gap:6px;margin-bottom:9px}
+.xm-style button,.xm-options-row .vwap-control{flex:1}
+.xm-options-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 5px;border-block:1px solid #293849;padding:6px 0}
+.xm-options-grid label{display:flex;align-items:center;gap:6px;min-height:36px;font-size:12px;cursor:pointer}
+.xm-options-grid input{height:16px;width:16px;margin:0;accent-color:#44c8ad}
+.xm-options-grid select{background:#162335;color:#b6d9ff;padding:4px;border:1px solid #41516b;border-radius:5px}
+.xm-options small{display:block;font-size:11px;line-height:1.65;margin-block:8px;color:#b0bece}
+.xm-options button{border-radius:6px;border:1px solid #384960;background:#101d2d;color:#c3d2e2}
+#xmDone{width:100%}
+#xmStatus,#xmVwap{font:600 12px/1.35 "JetBrains Mono",system-ui,sans-serif;white-space:nowrap;color:#aac1d9}
+#xmStatus[data-side="BULL"]{color:#60dbb2}
+#xmStatus[data-side="BEAR"]{color:#ff9198}
+#xmVwap{color:#c7b2ff}
+#xmVwap:empty{display:none}
+#xmEarlyDetails p{display:block;font-size:12px;line-height:1.7;overflow-wrap:anywhere}
+#xmEarlyDetails small{color:var(--muted);line-height:1.7}
+@media(max-width:1399px){.chart-touch-tools .market-hud>div:nth-child(n+3){display:none}}
+@media(max-width:1200px){.chart-touch-tools .market-hud{display:none}}
+@media(max-width:1024px){
+ .chart-toolbar .timeframes{grid-template-columns:repeat(7,minmax(0,1fr))}
+ .chart-layers summary{min-height:38px}
+ .xm-options-grid label{min-height:40px}
+}
+@media(max-width:760px){
+ #xmStatus,#xmVwap{display:none}
+ .chart-layers{gap:3px}
+ .chart-layers>button,.chart-layers summary{font-size:11px;min-height:38px;padding-inline:6px}
+ .chart-layers summary::after{content:none}
+ .chart-layers details[open] summary::after{content:none}
+}
+@media(max-width:374px){
+ .chart-touch-tools{padding-inline:2px;gap:2px}
+ .chart-touch-tools>button{min-width:30px;font-size:12px;padding-inline:4px}
+ .chart-layers>button,.chart-layers summary{padding-inline:4px}
+}

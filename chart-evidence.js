@@ -60,7 +60,7 @@
   }
   function timingSummary(a){
     const exec=a?.exec,minutes=exec?.intervalMinutes,f=exec?.flow?.latest,bar=exec?.candles?.at(-1);
-    if(![1,5].includes(minutes)||exec?.quality?.stale||!bar||!Number.isSafeInteger(bar.time)||
+    if(![1,3,5].includes(minutes)||exec?.quality?.stale||!bar||!Number.isSafeInteger(bar.time)||
       bar.time!==f?.time||!Number.isFinite(a.generatedAt)||bar.time+minutes*60000>a.generatedAt||
       ![-1,0,1].includes(f.direction)||![-1,0,1].includes(f.ribbon))return null;
     const direction=f.direction===1?'上向き保持':f.direction===-1?'下向き保持':'方向未確定';

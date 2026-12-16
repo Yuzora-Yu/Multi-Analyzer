@@ -14,6 +14,7 @@
      (saved.reconstructionConflicts&&(!saved.reconstructionConflicts||typeof saved.reconstructionConflicts!=='object'||Array.isArray(saved.reconstructionConflicts)))||
      (saved.inputRevisions!==undefined&&(!Array.isArray(saved.inputRevisions)||saved.inputRevisions.length>MAX_RECEIPTS)))throw Error('EARLY_STORED_OBSERVATION_UNSUPPORTED');observed=JSON.parse(JSON.stringify(saved));inputRevisions=JSON.parse(JSON.stringify(saved.inputRevisions||[]));revisionCapacityBlocked=inputRevisions.length>=MAX_RECEIPTS;}}
   catch{storageBlocked=true;recordWarning='観測記録を読み込めないため、新しい初回観測の記録は保留しています。';}
+  let chartRevision=0;
   const copy=list=>list.map(b=>({...b})),seconds={m1:60,m5:300,h1:3600,m15:900,h4:14400};
   const values=b=>Object.fromEntries(['time','open','high','low','close','volume'].map(k=>[k,b[k]])),same=(a,b)=>JSON.stringify(values(a))===JSON.stringify(values(b));
   function revision(key,old,incoming,kind){if(same(old,incoming))return;
@@ -55,6 +56,7 @@
    if(!requests.length){evaluate();return;}
    const pending={token,promise:Promise.all(requests.map(async r=>({key:r.key,value:await r.promise})))};inFlight=pending;
    try{const values=await pending.promise;if(token!==generation)return;if(!allowed(now())){reset();error='MARKET_CLOSED';return;}
+    chartRevision++;
     for(const {key,value}of values){if(key==='point'){point=pointFrom(value);pointObservedAt=now();}
      else frames[key]=merged(value,frames[key],key,startedRevision);}evaluate();
    }catch{if(token===generation){result=null;error='EARLY_DATA_UNAVAILABLE';}}
@@ -86,7 +88,7 @@
    const key=({'1':'m1','5':'m5','60':'h1','15':'m15','240':'h4'})[match[1]],list=frames[key],i=list.findIndex(v=>v.time===b.time);
    if(b.time%(seconds[key]*1000)!==0)return false;
    const first=confirmed[key].get(b.time);if(first){revision(key,first.bar,b,'WS');evaluate();return true;}
-   if(b.confirmed)confirmed[key].set(b.time,{bar:{...b},receivedAt:now()});
+   if(b.confirmed){chartRevision++;confirmed[key].set(b.time,{bar:{...b},receivedAt:now()});}
    receivedRevisions[key].set(b.time,++socketRevision);
    if(i>=0)list[i]=b;else{list.push(b);list.sort((a,b)=>a.time-b.time);}if(list.length>1000)list.splice(0,list.length-1000);
    const kept=new Set(list.map(b=>b.time));for(const t of receivedRevisions[key].keys())if(!kept.has(t))receivedRevisions[key].delete(t);
@@ -94,7 +96,26 @@
    evaluate();return true;
   }
   function inspect(){return {sourceKey:SOURCE,mode,result,error,recordWarning,point,pointObservedAt,observation:observed,confirmationPending,finalityWarning,providerConfirmedCounts:Object.fromEntries(Object.entries(confirmed).map(([k,v])=>[k,v.size]))};}
-  return Object.freeze({load,refresh,reset,evaluate,ingest,inspect});
+  // Give the chart a separate, read-only snapshot of the closed bars used by
+  // the observation panel. A late REST result must not replace a WS close.
+  function chartInput(){
+   const time=now();
+   if(mode!=='LIVE'||!allowed(time)||!result?.ready||!point||error||time-result.sourceClosedAt>90000)return null;
+   const closed={};
+   for(const key of Object.keys(seconds)){
+    const step=seconds[key]*1000;
+    closed[key]=frames[key].filter(b=>b.confirmed!==false&&b.time+step<=time)
+     .map(b=>({...b}));
+   }
+   return {frames:closed,point,now:time};
+  }
+  function chartKey(){
+   if(mode!=='LIVE'||!result?.ready||error||!point)return null;
+   const time=now();
+   return [generation,chartRevision,point,result.sourceClosedAt,...Object.keys(seconds).map(key=>
+    cutoff(frames[key],seconds[key],time))].join('/');
+  }
+  return Object.freeze({load,refresh,reset,evaluate,ingest,inspect,chartInput,chartKey});
  }
  return Object.freeze({SOURCE,STORAGE_KEY,MAX_RECEIPTS,META_URL,pointFrom,create});
 });
