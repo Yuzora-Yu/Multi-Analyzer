@@ -33,7 +33,14 @@ class PublicAssetsTests(unittest.TestCase):
                 with self.subTest(script=script), urllib.request.urlopen(base + '/' + script) as response:
                     self.assertEqual(response.status, 200)
                     self.assertEqual(response.read(), (root / script.split('?')[0]).read_bytes())
-            for private in ['/.runtime/test.json', '/.git/config', '/AGENTS.md', '/%2e%2e/AGENTS.md']:
+            for name in ['llms.txt', 'gold-ai-guide.txt']:
+                with self.subTest(guide=name), urllib.request.urlopen(base + '/' + name) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertEqual(response.headers.get_content_type(), 'text/plain')
+                    body = response.read()
+                    self.assertEqual(body, (root / name).read_bytes())
+                    self.assertIn('GOLD', body.decode('utf-8'))
+            for private in ['/.runtime/test.json', '/.git/config', '/AGENTS.md', '/%2e%2e/AGENTS.md', '/SHA256SUMS.txt']:
                 with self.subTest(private=private), self.assertRaises(urllib.error.HTTPError) as error:
                     urllib.request.urlopen(base + private)
                 self.assertEqual(error.exception.code, 404)

@@ -99,7 +99,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._handle_api(parsed)
             return
         allowed = {"/", "/index.html", "/app.js", "/strategy-core.js", "/smc-core.js", "/flow-core.js", "/market-feed.js", "/chart-overlays.js", "/styles.css", "/backtest-worker.js", "/sample-data.csv", "/SETUP.md", "/README.md", "/RESEARCH.md"}
-        allowed.add('/review-pack.js')
+        allowed.update({'/review-pack.js', '/gold-ai-guide.txt', '/llms.txt'})
         allowed.add('/chart-evidence.js')
         allowed.add('/marker-details.js')
         allowed.update({
@@ -217,6 +217,7 @@ def main() -> None:
         return
     os.chdir(ROOT)
     mimetypes.add_type("application/javascript", ".js")
+    mimetypes.add_type("text/plain; charset=utf-8", ".txt")
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"Multi-Analyzer Ultimate: http://{args.host}:{args.port}/")
     print("Public market data only. No API key and no order endpoint.")

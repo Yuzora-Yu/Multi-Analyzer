@@ -78,3 +78,7 @@ Read `execution-practice-knowledge.json` for sourced execution concepts and thei
 - Discuss size in terms of the loss to the intended stop and available costs, not merely lot count. For planned scale-ins or retries, keep realized losses and planned risk on open portions within the original idea budget. Planned zone ladders and favorable-confirmation additions are different choices; neither is a blanket instruction to average into losses.
 - Publish entry/stop/targets before the next move. Keep failed probes, no fills, early exits, adverse/favorable excursion and confirmation delay. A large nominal reward/risk ratio or a successful replay is not proof of an edge, and unknown hit rates do not require withholding every bounded discretionary hypothesis.
 - Do not copy an author's account-risk percentage or ATR stop directly into Gold M1/M5. Preserve fixed demo-v1, P/EXIT, notification restrictions, Gold-only cloud scope, paused research/schedules and the prohibition on automatic orders.
+
+## GOLD saved reviews and AI responses
+
+Read [the GOLD analysis guide](gold-ai-guide.txt) when interpreting a supplied GOLD export. Form an independent assessment from the latest valid price evidence before checking experimental alerts. Use the quick update, detailed timeframe table and final plan template for market reviews. The guide grants no additional data access or trading permissions.

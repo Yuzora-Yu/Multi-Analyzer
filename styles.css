@@ -78,6 +78,7 @@
 .review-header h2 { margin:4px 0; font-size:20px; }
 .review-controls { display:flex; gap:8px; padding:0 16px; flex-wrap:wrap; align-items:center; }
 .review-controls button,.review-footer button,.review-footer a { min-height:44px; }
+.review-guide { display:inline-flex; min-height:44px; align-items:center; color:var(--gold); text-underline-offset:4px; font-size:14px; }
 .review-controls [aria-pressed="true"] { border-color:var(--gold); color:var(--gold); }
 .review-controls label { display:flex; align-items:center; gap:8px; min-height:44px; font-size:13px; }
 #reviewStatus { font-size:13px; line-height:1.7; padding:0 16px; color:#a8bacd; }
