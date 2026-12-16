@@ -13,6 +13,10 @@ function body(source,name){const re=new RegExp('(?:void|int|string|bool|double) 
 function js(s){return s.replace(/\b(?:string|int|double|bool|datetime|MAEarlyEvent) (\w+)\[\]=\{([^;]*?)\};/g,'let $1=[$2];').replace(/\b(?:string|int|double) (\w+)\[\];/g,'let $1=[];').replace(/\b(?:const\s+)?(?:int|string|double|bool|datetime|color|MAEarlyEvent|MAEarlyWaveLabel|MAFlowRow)\s+/g,'let ').replace(/\((?:int|double|ENUM_TIMEFRAMES)\)/g,'');}
 function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext({objects,calls,prefix:'test_',settingsOpen:false,showDetails:false,showBands:true,showBB:true,showRibbon:true,showSignals:true,showCloud:true,showRetired:true,showAllZoneFrames:false,showZoneLabels:true,showPDisplayTrace:true,showSessionProfile:true,showMorning:true,showDayMap:false,showEarly:true,earlyNotify:true,earlyDirty:true,EarlyMinimumDisplayRank:1,EarlyDisplayCount:16,_Symbol:'GOLD',PERIOD_M1:1,OBJ_PERIOD_M1:1,_Period:1,MA_EARLY_WAVE_ACTIVE:0,_Point:.01,key:'same-settings',panelText:'',
  EarlyMode:0,MA_EARLY_CLASSIC:0,MA_EARLY_M3_KEEP:1,MA_EARLY_DUAL:2,MA_EARLY_M3_ONLY:3,CompactM1Cautions:false,ShowM3Structure:true,dualSteps:[],
+ ShowM3Details:false,ShowM3Holds:false,dualHolds:[],
+ ShowM3Warnings:true,dualWarnings:[],M3WarningLabel:side=>side>0?'M3 BULL A!':'M3 BEAR A!',
+ ShowM3Recovery:false,NotifyM3Recovery:false,dualRecoveries:[],
+ dualWritable:true,earlyStoreOK:true,earlyLease:1,INVALID_HANDLE:-1,dualCloud:0,dualAlignment:0,earlyQuality:'M1 pending',dualQuality:'M3 pending',
  earlyReady:true,dualReady:true,dualClosed:360,earlyProcessed:360,EarlyMinimumNoticeRank:2,dualMain:[],dualMainFacts:[],dualM3:[],MADualCaution:()=>1,dualFastFacts:[],MADualLabel:x=>x===5?"押し戻りから再始動":"上位帯反転",earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
  earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
  showEnvironment:false,showWeakZones:false,zonePathText:'',homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
@@ -58,9 +62,13 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
  let panel=js(body(main,'Panel')).replace(/C'[^']*'/g,'0');
  let paint=js(body(early,'PaintEarly')).replace(/MADualEvidence /g,"let ").replace(/C'([^']*)'/g,'"$1"');
  vm.runInContext('function DualM1Markers(){'+js(body(dualView,'DualM1Markers'))+'}',c);
+ vm.runInContext('function DualNextIndex(e){'+js(body(dualView,'DualNextIndex'))+'}',c);
+ vm.runInContext('function DualContextTag(info,full=false){'+js(body(dualView,'DualContextTag'))+'}',c);
+ const dualCore=fs.readFileSync(path.join(dir,'MAEarlyDualCore.mqh'),'utf8');
+ vm.runInContext('function MADualNearVWAP(e,info){'+js(body(dualCore,'MADualNearVWAP'))+'}',c);
  vm.runInContext('function MALabelFits(left,top,w,h,width,height,minTop,boxes){'+js(body(visualCore,'MALabelFits'))+'}',c);
- for(const [name,args] of [['DualLevelText','s'],['DualStructureStatus',''],['DualCaptionAdd','list,closed,price,up,turn,text,tip'],['DualCaptionPrice','item,pixel,height,minTop,boxes'],['PaintDualCaptions','list,pixel,height'],['PaintDualTurns','pixel,list'],['DualTrackingText','index'],['DualMarkerText','e'],['DualMarkerTip','index'],['PaintDualMarkers','']]){
-  const code=js(body(early,name)).replace(/(?:MADualEvidence|MAM3Step) /g,'let ').replace(/\(long\)/g,'').replace(/C'([^']*)'/g,'"$1"')
+ for(const [name,args] of [['DualLevelText','s'],['DualStructureStatus',''],['DualStatusText',''],['DualCaptionAdd','list,closed,price,up,turn,text,tip,hold=false,warning=false,tag="",recovery=false'],['DualCaptionPrice','item,pixel,height,minTop,boxes'],['PaintDualCaptions','list,pixel,height'],['PaintDualTurns','pixel,list'],['DualTrackingText','index'],['DualMarkerText','e'],['DualMarkerTip','index'],['PaintDualMarkers',''],['PaintDualHolds','pixel,list'],['PaintDualWarnings','pixel,list'],['PaintDualRecoveries','pixel,list'],['DualCaptionText','e,info'],['DualNextText','e']]){
+  const code=js(body(early,name)).replace(/(?:MADualEvidence|MAM3Step|MAM3Hold|MAM3Warning|MAM3Recovery) /g,'let ').replace(/\(long\)/g,'').replace(/C'([^']*)'/g,'"$1"')
    .replace('MADualCaption item;','let item={};').replace('MADualCaption item=','let item=')
    .replace('MADualCaption list[];','let list=[];').replace('MALabelBox boxes[];','let boxes=[];')
    .replace('boxes[n].left=', 'boxes[n]={};boxes[n].left=').replace('(k+1)/2','Math.floor((k+1)/2)')
@@ -106,6 +114,141 @@ function m3Ui(side=1) {
  c.dualM3=[{time:180,low:3998.5,high:4001.5}];
  return c;
 }
+test('M3 setup and next close are distinct, holds are opt-in and never merge with entries on higher frames',()=>{
+ assert.match(main,/input bool ShowM3Details=false;/);assert.match(main,/input bool ShowM3Holds=false;/);
+ for(const side of [1,-1]){
+  const c=m3Ui(side),root='test_early.',s=side>0?'BULL':'BEAR';
+  c.ShowM3Details=true;c.TimeToString=String;c.dualMainFacts[0].vwap=4000;
+  c.dualHolds=[{side,closed:180,price:4000,pairMoveATR:.81,spaceR:0,inside:true}];
+  c.dualM3.unshift({time:0,low:3999,high:4000});
+  c.dualM3.push({time:360,close:4000-side,tick_volume:8});
+  const draw=()=>{c.PaintEarly(true);return c.objects.get(root+'m3.360');};
+  const hold=()=>c.objects.get(root+'hold3.180');
+  for(const [setup,tag] of [[2,'反'],[1,'抜'],[4,'抜'],[3,'押'],[5,'再']]){
+   c.dualMainFacts[0].setup=setup;
+   assert.equal(draw().text,'M3 '+s+' B '+tag+' V');assert(!hold());
+  }
+  const mark=draw();assert.match(mark.tooltip,/次のM3確定待ち/);
+  c.ShowM3Holds=true;c.earlyProcessed=c.dualClosed=540;
+  for(const p of [1,3,15,16385]){
+   c._Period=p;const later=draw();assert.equal(later.text,mark.text);assert.equal(later.time,360);
+   assert.match(later.tooltip,/次のM3 540 broker 逆行 1.00/);
+   assert.equal(hold().text,side>0?'M3 保留↑':'M3 保留↓');assert.equal(hold().time,180);
+   assert.match(hold().tooltip,/上位の反対帯内/);assert.notEqual(hold().OBJPROP_COLOR,later.OBJPROP_COLOR);
+  }
+  c.ShowM3Holds=false;c.ShowM3Details=false;assert.equal(draw().text,'M3 '+s+' B');assert(!hold());
+  assert.deepEqual(c.calls,[]);
+ }
+});
+test('M3 counter reactions and M5 overlaps remain distinct in compact, detailed and grouped views',()=>{
+ for(const side of [1,-1]){
+  const c=m3Ui(side),base=side>0?'M3 BULL B':'M3 BEAR B',times=[180,1080,1980,2880];
+  c.TimeToString=String;c.earlyProcessed=c.dualClosed=times.at(-1);
+  c.dualMain=times.map((closed,i)=>({...c.dualMain[0],closed,source:closed-180,episode:closed,spaceR:i%2?0:1}));
+  c.dualM3=times.map(t=>({...c.dualM3[0],time:t-180}));
+  const overlap={setup:1,drive:true,nextObstacleATR:1.5,cloud3:side};
+  c.dualMainFacts=[{setup:1,cloud3:side},overlap,{setup:2,counterReaction:true,cloud3:-side},overlap];
+  const mark=t=>c.objects.get('test_early.m3.'+t);
+  const before=JSON.stringify([c.dualMain,c.dualMainFacts]);
+  c.PaintEarly(true);
+  assert.equal(mark(180).text,base);assert.equal(mark(1980).text,base+' 逆行');
+  assert.match(mark(1980).tooltip,/逆行・回復未確認/);
+  assert.match(mark(1980).tooltip,side>0?/EMA21.*直前3本の高値/:/EMA21.*直前3本の安値/);
+  assert.equal(mark(2880).text,base+' M5帯内');assert.match(mark(2880).tooltip,/M5反対帯内/);
+  assert.match(mark(2880).tooltip,/次の障害 1.50 ATR.*B限定/);assert.match(c.DualStatusText(),/B M5帯内/);
+  assert.equal(c.objects.get('test_early.dot0').text,side>0?'▲':'▼');
+  c.ShowM3Details=true;c.PaintEarly(true);
+  assert.equal(mark(1980).text,base+' 逆行 反');assert.equal(mark(2880).text,base+' M5帯内 抜');
+  c._Period=16385;c.ShowM3Details=false;c.PaintEarly(true);
+  assert.equal(mark(180).text,base);assert.equal(mark(1980).text,base+' 逆行');
+  assert.equal(mark(2880).text,base+' M5帯内 ×2');assert(!mark(1080));
+  assert(mark(2880).tooltip.includes('1080 '+base+' M5帯内'));assert(!mark(2880).tooltip.includes('1980'));
+  assert.equal(new Set([180,1980,2880].map(t=>mark(t).price)).size,3);
+  assert.equal(JSON.stringify([c.dualMain,c.dualMainFacts]),before);assert.deepEqual(c.calls,[]);
+ }
+});
+test('M3 A! warnings keep their own history, controls and latest status apart from regular A signals',()=>{
+ assert.match(main,/input bool ShowM3Warnings=true;/);
+ for(const side of [1,-1])for(const mode of [1,2,3]){
+  const c=m3Ui(side),label=side>0?'M3 BULL A':'M3 BEAR A';
+  c.EarlyMode=mode;c.EarlyMinimumDisplayRank=2;c.TimeToString=String;c.earlyNotify=false;
+  c.dualFastFacts=[{setup:2,m3Closed:360,cloud3:side}];c.dualMain[0].grade=2;
+  c.dualM3=[0,180,360].map(time=>({...c.dualM3[0],time}));
+  c.dualClosed=c.earlyProcessed=540;
+  c.dualWarnings=[180,540].map(closed=>({closed,side,price:4000+side,vwap:4000,bodyATR:1.2,atrBefore:1,spaceR:0}));
+  const before=JSON.stringify([c.dualMain,c.dualWarnings]);
+  const draw=()=>{c.PaintEarly(true);return c.objects.get('test_early.warn3.540');};
+  const ordinary=()=>c.objects.get('test_early.m3.360');
+  for(const period of [1,3,15,16385]){
+   c._Period=period;const mark=draw(),grouped=period>3;
+   assert.equal(mark.time,540);assert.equal(mark.text,label+'!'+(grouped?' ×2':''));
+   assert.equal(c.objects.has('test_early.warn3.180'),!grouped);
+   assert.match(mark.tooltip,/反対帯内.*\n確定 540/);assert.match(mark.tooltip,/VWAP 4000\.00.*スイング/);
+   assert.match(mark.tooltip,/通常A.*エントリー.*SL/);assert.equal(ordinary().text,label);
+   assert.notEqual(mark.OBJPROP_COLOR,ordinary().OBJPROP_COLOR);
+   assert(c.DualStatusText().includes(label+'! 540 broker'));
+  }
+  c.EarlyDisplayCount=1;assert.equal(draw().text,label+'!');assert(ordinary());
+  for(const [key,value] of [['ShowM3Warnings',false],['EarlyMinimumDisplayRank',3],['showEarly',false],['EarlyMode',0],['earlyReady',false],['dualReady',false],['earlyProcessed',539],['dualClosed',539]]){
+   const prior=c[key];c[key]=value;assert(!draw(),key);
+   if(key==='ShowM3Warnings')assert(ordinary());
+   if(key!=='EarlyMode')assert(!c.DualStatusText().includes(label+'! 540 broker'));
+   c[key]=prior;assert(draw());
+  }
+  assert.equal(JSON.stringify([c.dualMain,c.dualWarnings]),before);assert.deepEqual(c.calls,[]);
+ }
+});
+test('unranked M3 recovery candidates are opt-in, anchored at the close, and grouped separately from all other markers',()=>{
+ assert.match(main,/input bool ShowM3Recovery=false;/);assert.match(main,/input bool NotifyM3Recovery=false;/);
+ for(const side of [1,-1])for(const mode of [1,2,3]){
+  const c=m3Ui(side),root='test_early.',label=side>0?'M3 反転候補↑':'M3 反転候補↓';
+  c.EarlyMode=mode;c.TimeToString=String;c.ShowM3Holds=true;
+  c.dualFastFacts=[{setup:2,m3Closed:360,cloud3:side}];
+  c.dualM3=[0,180,360,540,720].map(time=>({...c.dualM3[0],time}));
+  c.dualSteps=c.dualM3.map(b=>({closed:b.time+180,side,change:b.time===720?2:0,began:900,level:4000,price:4001,broken:3999}));
+  c.dualWarnings=[{side,closed:900,price:4000+side,vwap:4000,bodyATR:1.2,atrBefore:1}];
+  c.dualHolds=[{side,closed:900,price:4000,pairMoveATR:.81,spaceR:0,inside:true}];
+  c.dualRecoveries=[180,540,900].map(closed=>({side:closed===540?-side:side,closed,price:4000,priorMoveATR:1.43,
+   bodyATR:.88,closePosition:.91,reference:4000-.5*side,ema13:4000-.7*side}));
+  c.dualClosed=c.earlyProcessed=900;
+  const rec=t=>c.objects.get(root+'r3.'+t),draw=()=>{c.PaintEarly(true);return rec(900);};
+  const existing=()=>[...c.objects.entries()].filter(([k])=>k.startsWith(root)&&!k.includes('.r3.'));
+  const original=JSON.stringify([c.dualRecoveries,c.dualMain,c.dualWarnings,c.dualHolds,c.dualSteps]);
+  assert(!draw());assert(!c.objects.get('test_early').tooltip.includes('反転候補'));
+  c.NotifyM3Recovery=true;assert(!draw());c.NotifyM3Recovery=false;
+  for(const period of [1,3,16385]){
+   c._Period=period;c.ShowM3Recovery=false;assert(!draw());
+   const before=structuredClone(existing());
+   c.ShowM3Recovery=true;const marker=draw();
+   assert.deepEqual(existing(),before);assert.equal(marker.time,900);
+   assert.equal(marker.text,label+(period>3?' ×2':''));
+   assert.equal(marker.OBJPROP_FONT,'Meiryo');assert.equal(marker.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);
+   assert.match(marker.tooltip,/試験・ランクなし・再構築.*\n確定 900 broker/);
+   assert.match(marker.tooltip,side>0?/直前9本で 1.43 ATR 下落.*0.88 ATR/:/直前9本で 1.43 ATR 上昇.*0.88 ATR/);
+   assert.match(marker.tooltip,side>0?/高値から値幅の 9.0%/:/安値から値幅の 9.0%/);
+   assert.match(marker.tooltip,side>0?/EMA13 3999\.30.*直前3本の高値 3999\.50.*上抜け/:/EMA13 4000\.70.*直前3本の安値 4000\.50.*下抜け/);
+   assert.match(marker.tooltip,/先の帯・利幅は未判定.*注文や撤回はありません/);
+   assert(!marker.text.includes('A!'));assert.equal(Boolean(rec(180)),period<=3);
+   assert.equal(rec(540).text,side>0?'M3 反転候補↓':'M3 反転候補↑');
+   assert.match(c.objects.get('test_early').tooltip,/紫のM3反転候補/);
+   if(period>3)assert(marker.tooltip.includes('180 '+label));
+   for(const key of ['m3.360','warn3.900','turn3.900','hold3.900']){
+    const other=c.objects.get(root+key);assert(other,key);
+    assert.notEqual(marker.OBJPROP_COLOR,other.OBJPROP_COLOR);
+    assert.notEqual(marker.price,other.price);
+   }
+  }
+  c.EarlyMinimumDisplayRank=3;c.EarlyDisplayCount=1;c.earlyNotify=false;
+  assert.equal(draw().text,label);assert(!rec(540));assert(!rec(180));
+  for(const [key,value] of [['ShowM3Recovery',false],['showEarly',false],['EarlyMode',0],['earlyReady',false],
+   ['dualReady',false],['earlyProcessed',899],['dualClosed',899]]){
+   const prior=c[key];c[key]=value;assert(!draw(),key);c[key]=prior;assert(draw());
+  }
+  c.dualM3[4].time++;assert(!draw());
+  assert.equal(JSON.stringify([c.dualRecoveries,c.dualMain,c.dualWarnings,c.dualHolds,c.dualSteps]),original);
+  assert.deepEqual(c.calls,[]);
+ }
+});
 test('M1 shows native M3 at the decision close with independent rank, space and timing, without moving the original M1 arrow',()=>{
  for(const side of [1,-1]) {
   const c=m3Ui(side);c.Controls();c.PaintEarly(true);
@@ -139,7 +282,7 @@ test('native M3 signals and turns keep their exact confirmation time on all 21 p
    assert.equal(mark.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);assert.equal(turn.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);
    const m1=p===1&&mode!==3;
    assert.equal(c.objects.has('test_early.dot0'),m1);
-   assert.equal(c.objects.get('test_early').text,m1?'M1＋M3':'初動M3');
+   assert.equal(c.objects.get('test_early').text,m1?'M1＋M3 !':'初動M3 !');
    assert.equal(c.objects.get('test_early').tooltip.includes('緑▲'),m1);
    assert.equal(c.calls.length,0);
   }
@@ -402,4 +545,17 @@ test('M3 structure turns have their own muted marker at confirmation, independen
  assert.match(c.objects.get('test_early.m3.360').tooltip,/境界はM3の直前8本/);
  c.dualMainFacts[0].breakoutPriority=false;c.dualMainFacts[0].counterReaction=true;
  mark();assert.match(c.objects.get('test_early.m3.360').tooltip,/逆行反応/);
+});
+
+test('notice lock and recovery stay visible with collapsed info, without toggling alerts or hiding markers',()=>{
+ const c=m3Ui();c.settingsOpen=true;c.earlyLease=-1;c.earlyStoreOK=false;c.dualWritable=false;
+ c.Controls();c.PaintEarly(true);
+ const tag=()=>c.objects.get('test_early'),btn=()=>c.objects.get('test_earlyNotify');
+ assert.match(tag().text,/ !$/);assert.match(tag().tooltip,/排他権待ち/);assert.equal(btn().text,'通知保留');
+ assert(c.objects.get('test_early.m3.360'));assert.equal(c.earlyNotify,true);
+ c.earlyLease=2;c.earlyStoreOK=true;c.PaintEarly(true);
+ assert.match(tag().tooltip,/記録用ファイル/);assert.equal(btn().text,'通知保留');
+ c.dualWritable=true;c.PaintEarly(true);assert(!tag().text.includes('!'));assert.equal(btn().text,'M3通知');
+ c.earlyNotify=false;c.earlyLease=-1;c.earlyStoreOK=false;c.PaintEarly(true);
+ assert(!tag().text.includes('!'));assert.equal(btn().on,false);assert(!c.calls.length);
 });

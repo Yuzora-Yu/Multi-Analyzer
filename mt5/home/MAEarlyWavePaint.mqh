@@ -77,16 +77,32 @@ string DualTrackingText(const int index) {
 string DualMarkerText(const MAEarlyEvent &e) {
  return (e.side>0?"M3 BULL ":"M3 BEAR ")+MAEarlyGradeName(e.grade);
 }
+string DualCaptionText(const MAEarlyEvent &e,const MADualEvidence &info) {
+ string text=DualMarkerText(e)+DualContextTag(info);
+ if(!ShowM3Details) return text;
+ string kind=info.setup==5?"再":info.setup==2?"反":info.setup==3?"押":"抜";
+ return text+" "+kind+(MADualNearVWAP(e,info)?" V":"");
+}
+string DualNextText(const MAEarlyEvent &e) {
+ int k=DualNextIndex(e);
+ if(k<0) return dualClosed<e.closed+180?"次のM3確定待ち":"次のM3不明";
+ double move=e.side*(dualM3[k].close-e.price);
+ return "次のM3 "+TimeToString(e.closed+180,TIME_MINUTES)+" broker "+
+  (move>0?"順行 ":move<0?"逆行 ":"同値 ")+DoubleToString(MathAbs(move),_Digits)+"（終値差）";
+}
 string DualMarkerTip(const int index) {
  MAEarlyEvent e=dualMain[index];
  MADualEvidence info=dualMainFacts[index];
- string detail=info.breakoutPriority?"\n帯反応も成立 / 境界はM3の直前8本＋判定足":
-  info.counterReaction?"\n逆行反応 / EMA21と直前3本の突破が未揃い":"";
+ string detail=info.breakoutPriority?"\n帯反応も成立 / 境界はM3の直前8本＋判定足":"";
+ if(info.counterReaction) detail+="\nM3雲・M5 EMA・当日VWAPに対する逆行反応\n判定時にM3のEMA21と直前3本の"+(e.side>0?"高値":"安値")+"の突破が揃わず";
  string pair=info.setup==5?" / 2本 "+DoubleToString(info.pairMoveATR,2)+" ATR":"";
- return DualMarkerText(e)+" / "+MADualLabel(info.setup)+pair+detail+
+ if(info.drive) detail+="\n判定時は帯内でM3構造を突破 / 帯を除く次の障害 "+DoubleToString(info.nextObstacleATR,2)+" ATR / B限定";
+ string vwap=info.vwap>0?(MADualNearVWAP(e,info)?"V 当日VWAP近接":"当日VWAP")+" "+DoubleToString(info.vwap,_Digits):"当日VWAP不明";
+ return DualMarkerText(e)+DualContextTag(info,true)+" / "+MADualLabel(info.setup)+pair+detail+
   "\n確定 "+TimeToString(e.closed,TIME_DATE|TIME_MINUTES)+" broker / "+ChartBasis()+" "+DoubleToString(e.price,_Digits)+
   "\nM3終値境界 "+DoubleToString(e.boundary,_Digits)+(e.side>0?" 未満":" 超")+" / "+DualTrackingText(index)+
   "\n雲 "+EnvironmentArrow(info.cloud3)+" / M5 "+(e.m5Aligned?"一致":"不一致・不明")+" / 上位余地 "+(e.spaceR>=0?DoubleToString(e.spaceR,2)+"R":"不明")+
+  "\n"+vwap+" / "+DualNextText(e)+
   "\n再構築 / "+(!earlyNotify?"通知OFF":e.grade<EarlyMinimumNoticeRank?"通知ランク未満":"通知対象ランク")+" / 実観測はAI保存で確認";
 }
 string DualLevelText(const MAM3Step &s) {
@@ -105,37 +121,44 @@ string DualStructureStatus() {
 struct MADualCaption {
  datetime closed;
  int shift,count;
- bool up,turn;
+ bool up,turn,hold,warning,recovery;
  double price;
- string text,tip,others;
+ string text,tip,others,tag;
 };
-void DualCaptionAdd(MADualCaption &list[],const datetime closed,const double price,const bool up,const bool turn,const string text,const string tip) {
+void DualCaptionAdd(MADualCaption &list[],const datetime closed,const double price,const bool up,const bool turn,const string text,const string tip,const bool hold=false,const bool warning=false,const string tag="",const bool recovery=false) {
  int n=ArraySize(list);
  int shift=PeriodSeconds()>180?iBarShift(_Symbol,_Period,closed,false):-1;
  if(shift>=0) for(int j=n-1;j>=0;j--) {
-  if(list[j].turn!=turn||list[j].up!=up||list[j].shift!=shift) continue;
+  if(list[j].turn!=turn||list[j].hold!=hold||list[j].warning!=warning||list[j].recovery!=recovery||
+     list[j].up!=up||list[j].shift!=shift||list[j].tag!=tag) continue;
   list[j].count++;
   list[j].others+="\n"+TimeToString(closed,TIME_DATE|TIME_MINUTES)+" "+text;
   return;
  }
  MADualCaption item;
- item.closed=closed;item.shift=shift;item.count=1;item.up=up;item.turn=turn;
- item.price=price;item.text=text;item.tip=tip;item.others="";
+ item.closed=closed;item.shift=shift;item.count=1;item.up=up;item.turn=turn;item.hold=hold;item.warning=warning;
+ item.price=price;item.text=text;item.tip=tip;item.others="";item.tag=tag;item.recovery=recovery;
  if(ArrayResize(list,n+1)==n+1) list[n]=item;
 }
 // Offset only vertically. The chart scale is presentation data, never an
 // input to the analysis. Leave M1 and the shared P/EXIT layout untouched.
 double DualCaptionPrice(const MADualCaption &item,const double pixel,const int height,const int minTop,MALabelBox &boxes[]) {
- if(_Period==PERIOD_M1||pixel<=0) return item.price;
+ if((_Period==PERIOD_M1&&!ShowM3Recovery)||pixel<=0) return item.price;
+ // Reserve existing M1-chart positions for the optional layer without moving them.
+ bool fixedM1=_Period==PERIOD_M1&&!item.recovery;
  int x,y;
  if(!ChartTimePriceToXY(0,0,item.closed,item.price,x,y)) return item.price;
  int w=item.count>1?112:84,h=17;
+ if(item.recovery) w+=20;
+ else if(item.warning) w+=8;
+ else if(ShowM3Details&&!item.turn&&!item.hold) w+=32;
+ if(item.tag!="") w+=StringLen(item.tag)*12;
  int top=item.up?y:y-h;
  for(int k=0;k<14;k++) {
   int row=(k+1)/2;
   int delta=(k%2==1?1:-1)*(item.up?1:-1)*row*(h+4);
   int py=top+delta;
-  if(!MALabelFits(x-w,py,w,h,x,height-12,minTop,boxes)) continue;
+  if(!fixedM1&&!MALabelFits(x-w,py,w,h,x,height-12,minTop,boxes)) continue;
   int n=ArraySize(boxes);
   if(ArrayResize(boxes,n+1)!=n+1) break;
   boxes[n].left=x-w;boxes[n].right=x;boxes[n].top=py;boxes[n].bottom=py+h;
@@ -149,17 +172,20 @@ void PaintDualCaptions(const MADualCaption &list[],const double pixel,const int 
  int minTop=HomeContentTop();
  for(int i=0;i<ArraySize(list);i++) {
   MADualCaption item=list[i];
-  string id=prefix+(item.turn?"early.turn3.":"early.m3.")+IntegerToString((long)item.closed);
+  string id=prefix+(item.recovery?"early.r3.":item.warning?"early.warn3.":item.hold?"early.hold3.":item.turn?"early.turn3.":"early.m3.")+IntegerToString((long)item.closed);
   double price=DualCaptionPrice(item,pixel,height,minTop,boxes);
   if(!ObjectCreate(0,id,OBJ_TEXT,0,item.closed,price)) continue;
   color ink=item.up?(LightChart()?C'0,105,73':clrLimeGreen):(LightChart()?C'171,36,56':clrTomato);
   if(item.turn) ink=LightChart()?C'58,86,151':C'150,190,245';
+  if(item.hold) ink=LightChart()?C'92,98,108':C'180,187,197';
+  if(item.warning) ink=LightChart()?C'155,77,0':C'255,185,70';
+  if(item.recovery) ink=LightChart()?C'105,49,164':C'212,163,255';
   ObjectSetInteger(0,id,OBJPROP_TIMEFRAMES,OBJ_ALL_PERIODS);
   ObjectSetInteger(0,id,OBJPROP_ANCHOR,item.up?ANCHOR_RIGHT_UPPER:ANCHOR_RIGHT_LOWER);
   ObjectSetInteger(0,id,OBJPROP_COLOR,ink);
-  ObjectSetInteger(0,id,OBJPROP_FONTSIZE,item.turn?8:9);
+  ObjectSetInteger(0,id,OBJPROP_FONTSIZE,item.turn||item.hold?8:9);
   ObjectSetInteger(0,id,OBJPROP_SELECTABLE,false);
-  ObjectSetString(0,id,OBJPROP_FONT,item.turn?"Meiryo":"Segoe UI Semibold");
+  ObjectSetString(0,id,OBJPROP_FONT,item.turn||item.hold||item.recovery||item.tag!=""||ShowM3Details?"Meiryo":"Segoe UI Semibold");
   string suffix=item.count>1?" ×"+IntegerToString(item.count):"";
   string tip=item.count>1?"同じ表示足内の同方向（最新の詳細）\n"+item.tip+"\n同じ足の他の確定時刻 broker"+item.others:item.tip;
   ObjectSetString(0,id,OBJPROP_TEXT,item.text+suffix);
@@ -184,6 +210,71 @@ void PaintDualTurns(const double pixel,MADualCaption &list[]) {
   shown++;
  }
 }
+void PaintDualHolds(const double pixel,MADualCaption &list[]) {
+ if(!ShowM3Holds) return;
+ int bar=ArraySize(dualM3)-1,shown=0;
+ for(int i=ArraySize(dualHolds)-1;i>=0&&shown<MathMin(6,EarlyDisplayCount);i--) {
+  MAM3Hold h=dualHolds[i];
+  if(h.closed>dualClosed||h.closed>earlyProcessed) continue;
+  while(bar>=0&&dualM3[bar].time+180>h.closed) bar--;
+  if(bar<0) break;
+  if(dualM3[bar].time+180!=h.closed) continue;
+  bool up=h.side>0;
+  double pad=MathMax(5*_Point,.2*(dualM3[bar].high-dualM3[bar].low))+pixel*(DualM1Markers()?59:43);
+  string tip="M3 再始動を見送り（再構築・ランクと通知なし）\n"+TimeToString(h.closed,TIME_DATE|TIME_MINUTES)+
+   " broker / 終値 "+DoubleToString(h.price,_Digits)+"\nM3構造は同方向 / 2本 "+DoubleToString(h.pairMoveATR,2)+
+   " ATR\n"+(h.inside?"上位の反対帯内":"上位の障害が近い")+" / 余地 "+DoubleToString(h.spaceR,2)+"R（0.75R未満）";
+  DualCaptionAdd(list,h.closed,up?dualM3[bar].low-pad:dualM3[bar].high+pad,up,false,up?"M3 保留↑":"M3 保留↓",tip,true);
+  shown++;
+ }
+}
+// Independent warning history. Never consume a regular marker or use an entry boundary.
+void PaintDualWarnings(const double pixel,MADualCaption &list[]) {
+ if(!ShowM3Warnings||EarlyMinimumDisplayRank>2) return;
+ int bar=ArraySize(dualM3)-1,shown=0;
+ for(int i=ArraySize(dualWarnings)-1;i>=0&&shown<EarlyDisplayCount;i--) {
+  MAM3Warning w=dualWarnings[i];
+  if(w.closed>dualClosed||w.closed>earlyProcessed) continue;
+  while(bar>=0&&dualM3[bar].time+180>w.closed) bar--;
+  if(bar<0) break;
+  if(dualM3[bar].time+180!=w.closed) continue;
+  bool up=w.side>0;
+  double pad=MathMax(4*_Point,.2*w.atrBefore)+pixel*(DualM1Markers()?18:4);
+  string label=M3WarningLabel(w.side);
+  string tip=label+" / 反対帯内の方向警戒（再構築）\n確定 "+TimeToString(w.closed,TIME_DATE|TIME_MINUTES)+
+   " broker / "+ChartBasis()+" "+DoubleToString(w.price,_Digits)+
+   "\n当日VWAP "+DoubleToString(w.vwap,_Digits)+(up?" を上抜けた最初のM3終値でスイング高値を突破":" を下抜けた最初のM3終値でスイング安値を突破")+
+   "\n実体 "+DoubleToString(w.bodyATR,2)+" ATR / 反対帯までの余地 0R"+
+   "\n通常Aとは別の警戒表示です。エントリーやSLを示しません。";
+  DualCaptionAdd(list,w.closed,up?dualM3[bar].low-pad:dualM3[bar].high+pad,up,false,label,tip,false,true);
+  shown++;
+ }
+}
+// Independent, unranked observations. The regular, warning and hold quotas stay intact.
+void PaintDualRecoveries(const double pixel,MADualCaption &list[]) {
+ if(!ShowM3Recovery) return;
+ int bar=ArraySize(dualM3)-1,shown=0;
+ for(int i=ArraySize(dualRecoveries)-1;i>=0&&shown<EarlyDisplayCount;i--) {
+  MAM3Recovery r=dualRecoveries[i];
+  if(r.closed>dualClosed||r.closed>earlyProcessed||(r.side!=1&&r.side!=-1)) continue;
+  while(bar>=0&&dualM3[bar].time+180>r.closed) bar--;
+  if(bar<0) break;
+  if(dualM3[bar].time+180!=r.closed) continue;
+  bool up=r.side>0;
+  double pad=MathMax(5*_Point,.2*(dualM3[bar].high-dualM3[bar].low))+pixel*(DualM1Markers()?18:4);
+  string label=up?"M3 反転候補↑":"M3 反転候補↓";
+  string tip=label+"（試験・ランクなし・再構築）\n確定 "+TimeToString(r.closed,TIME_DATE|TIME_MINUTES)+
+   " broker / "+ChartBasis()+" "+DoubleToString(r.price,_Digits)+
+   "\n直前9本で "+DoubleToString(MathAbs(r.priorMoveATR),2)+" ATR"+(up?" 下落":" 上昇")+
+   " / 反転実体 "+DoubleToString(r.bodyATR,2)+" ATR"+
+   "\n終値は"+(up?"高値":"安値")+"から値幅の "+DoubleToString((1-r.closePosition)*100,1)+"%"+
+   "\nEMA13 "+DoubleToString(r.ema13,_Digits)+" と直前3本の"+(up?"高値 ":"安値 ")+
+   DoubleToString(r.reference,_Digits)+(up?" を終値で上抜け":" を終値で下抜け")+
+   "\n同方向は12分以上の間隔。先の帯・利幅は未判定。注文や撤回はありません。";
+  DualCaptionAdd(list,r.closed,up?dualM3[bar].low-pad:dualM3[bar].high+pad,up,false,label,tip,false,false,"",true);
+  shown++;
+ }
+}
 // The time anchor is the M3 decision close. Never backpaint at its open.
 // Use the source candle's full range, outside the smaller M1 triangles.
 void PaintDualMarkers() {
@@ -203,10 +294,13 @@ void PaintDualMarkers() {
   bool bull=e.side>0;
   double pad=MathMax(4*_Point,.20*e.atrBefore)+pixel*(DualM1Markers()?18:4);
   double price=bull?dualM3[bar].low-pad:dualM3[bar].high+pad;
-  DualCaptionAdd(list,e.closed,price,bull,false,DualMarkerText(e),DualMarkerTip(i));
+  DualCaptionAdd(list,e.closed,price,bull,false,DualCaptionText(e,dualMainFacts[i]),DualMarkerTip(i),false,false,DualContextTag(dualMainFacts[i]));
   shown++;
  }
+ PaintDualWarnings(pixel,list);
  PaintDualTurns(pixel,list);
+ PaintDualHolds(pixel,list);
+ PaintDualRecoveries(pixel,list);
  PaintDualCaptions(list,pixel,height);
 }
 string DualStatusText() {
@@ -214,14 +308,24 @@ string DualStatusText() {
  if(!dualWritable||!earlyStoreOK) text+=" / 保存待ち・通知保留";
  if(!earlyReady||!dualReady) return text+" / "+(earlyReady?dualQuality:earlyQuality);
  text+=" / "+TimeToString(dualClosed,TIME_MINUTES)+" broker 雲"+EnvironmentArrow(dualCloud)+" EMA13/21"+EnvironmentArrow(dualAlignment)+DualStructureStatus();
+ string warningStatus="";
+ if(showEarly&&ShowM3Warnings&&EarlyMinimumDisplayRank<=2) {
+  for(int i=ArraySize(dualWarnings)-1;i>=0;i--) {
+   MAM3Warning w=dualWarnings[i];
+   if(w.closed>dualClosed||w.closed>earlyProcessed) continue;
+   warningStatus="\n直近の方向警戒 "+M3WarningLabel(w.side)+" "+TimeToString(w.closed,TIME_DATE|TIME_MINUTES)+
+    " broker "+DoubleToString(w.price,_Digits)+" / 反対帯内";
+   break;
+  }
+ }
  for(int i=ArraySize(dualMain)-1;i>=0;i--) {
   MAEarlyEvent e=dualMain[i];
   if(e.type!=1||e.grade<EarlyMinimumDisplayRank) continue;
   string state=DualTrackingText(i);
-  return text+"\nM3 再構築 "+TimeToString(e.closed,TIME_MINUTES)+(e.side>0?" BULL ":" BEAR ")+MAEarlyGradeName(e.grade)+
-    " "+MADualLabel(dualMainFacts[i].setup)+" / M3終値境界 "+DoubleToString(e.boundary,_Digits)+" / "+state;
+  return text+warningStatus+"\nM3 再構築 "+TimeToString(e.closed,TIME_MINUTES)+(e.side>0?" BULL ":" BEAR ")+MAEarlyGradeName(e.grade)+DualContextTag(dualMainFacts[i])+
+    " "+MADualLabel(dualMainFacts[i].setup)+" / M3終値境界 "+DoubleToString(e.boundary,_Digits)+" / "+state+"\n"+DualNextText(e);
  }
- return text+" / 表示ランク待ち";
+ return text+" / 表示ランク待ち"+warningStatus;
 }
 string EarlyStatusText() {
  if(EarlyMode!=MA_EARLY_CLASSIC&&!DualM1Markers()) return DualStatusText();
@@ -292,9 +396,18 @@ void PaintEarly(const bool force=false) {
  string legend=EarlyMode==MA_EARLY_CLASSIC?"":"\n全時間足でM3 BULL / BEAR はM3の確定時刻に表示。";
  if(EarlyMode!=MA_EARLY_CLASSIC&&PeriodSeconds()>180) legend+="\n×件数は同じ足・同方向。ランクは最新。";
  if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Structure) legend+="\n青のM3転換は方向のみ・通知なし。";
+ if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Details) legend+="\n反 反転 / 抜 突破 / 押 押し戻り / 再 再始動 / V 当日VWAP近接";
+ if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Holds) legend+="\n灰の保留は余地不足で見送った再始動。通知なし。";
+ if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Warnings&&EarlyMinimumDisplayRank<=2) legend+="\n橙のA!はVWAPとスイングを突破した方向への警戒。通常Aとは別。";
+ if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Recovery&&showEarly) legend+="\n紫のM3反転候補は試験表示・ランクなし。先の帯と利幅は未判定。";
  if(DualM1Markers()) legend+="\nM1 緑▲ BULL / 赤▼ BEAR。逆行初動 "+(showCountertrendEarly?"表示中":"B/Cを省略中")+
   "（判定時のM5確定雲と当日VWAPの両方が逆向きの場合）。"+
   (EarlyMode==MA_EARLY_M3_KEEP&&CompactM1Cautions?"\n小点は障害が近い、または同方向の反復。M1表示専用。":"");
+ bool blocked=earlyNotify&&(!earlyStoreOK||(EarlyMode!=MA_EARLY_CLASSIC&&!dualWritable));
+ if(blocked) legend+="\n通知保留 "+(earlyLease==INVALID_HANDLE?"記録の排他権待ち。他の同銘柄インジと保存権限を確認してください。":"記録用ファイルを確認してください。");
+ string title=EarlyMode==MA_EARLY_CLASSIC?"初動":DualM1Markers()?"M1＋M3":"初動M3";
+ Button("early",blocked?title+" !":title,0,showEarly);
+ if(settingsOpen) Button("earlyNotify",blocked?"通知保留":EarlyMode==MA_EARLY_CLASSIC?"初動通知":"M3通知",15,earlyNotify,blocked);
  ObjectSetString(0,prefix+"early",OBJPROP_TOOLTIP,EarlyStatusText()+legend);
  if(!showEarly) return;
  if(EarlyMode!=MA_EARLY_CLASSIC) PaintDualMarkers();

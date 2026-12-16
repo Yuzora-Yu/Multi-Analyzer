@@ -67,6 +67,8 @@ class PublicAssetsTests(unittest.TestCase):
                 for name, digest in manifest['files'].items():
                     self.assertEqual(hashlib.sha256(package.read(name)).hexdigest(), digest)
                 self.assertEqual(manifest['files']['MultiAnalyzerGoldHome.ex5'], home['compiledSha256'])
+                self.assertEqual(package.read('gold-ai-guide.txt').decode('utf-8'), (root / 'gold-ai-guide.txt').read_text(encoding='utf-8'))
+                self.assertIn('EARLY_M3_RECOVERY_SPEC.md', manifest['files'])
             with urllib.request.urlopen(base + '/downloads/mt5-home-latest.json') as response:
                 self.assertEqual(json.load(response), home)
             with urllib.request.urlopen(base + '/downloads/mt5-session-vwap-latest.json') as response:

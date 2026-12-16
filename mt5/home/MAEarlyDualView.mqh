@@ -1,9 +1,11 @@
 #ifndef MA_EARLY_DUAL_VIEW
 #define MA_EARLY_DUAL_VIEW
 // The old M1 lease still owns first EXIT and continuity. The dual journal
-// has its own scope and six-part identities, never appended to a v2 file.
+// uses separate v4 receipts. Do not reuse reservations from earlier versions.
 MqlRates dualM3[];
 MAM3Step dualSteps[];
+MAM3Hold dualHolds[];
+MAM3Recovery dualRecoveries[];
 MAEarlyEvent dualMain[],dualFiltered[];
 MADualEvidence dualFastFacts[],dualMainFacts[];
 string dualScope="",dualDay="",dualFile="",dualIDs[],dualReceipts[],dualKnown[],dualHashes[];
@@ -12,13 +14,14 @@ datetime dualFastThrough=0,dualMainThrough=0,dualClosed=0;
 bool dualWritable=false,dualReady=false;
 ulong dualRetryAt=0;
 string dualQuality="";
-string DualPrefix(const int seconds) {return seconds==180?"dual-v3:M3:":"dual-v3:M1:";}
+string DualPrefix(const int seconds) {return seconds==180?"dual-v4:M3:":"dual-v4:M1:";}
 string DualEventJson(const MAEarlyEvent &e,const MADualEvidence &info,const int seconds) {
- string extra=",\"spec\":\"early-dual-v3\",\"sourceFrame\":\""+(seconds==180?"M3":"M1")+
+ string extra=",\"spec\":\"early-dual-v4\",\"sourceFrame\":\""+(seconds==180?"M3":"M1")+
   "\",\"sourceSeconds\":"+IntegerToString(seconds)+",\"setup\":\""+MADualSetup(info.setup)+
   "\",\"entryM3ClosedServerTime\":"+(info.m3Closed>0?IntegerToString((long)info.m3Closed):"null")+
   ",\"entryM3Cloud\":"+(info.m3Closed>0?IntegerToString(info.cloud3):"null")+
   ",\"breakoutPriority\":"+JBool(info.breakoutPriority)+",\"counterRecoveryPending\":"+JBool(info.counterReaction)+
+  ",\"m5OverlapBreak\":"+JBool(info.drive)+",\"nextObstacleATR\":"+(info.drive?JNumber(info.nextObstacleATR):"null")+
   ",\"pairMoveATR\":"+(info.setup==5?JNumber(info.pairMoveATR):"null")+
   ",\"entryDayVWAP\":"+(info.vwap>0?JNumber(info.vwap):"null");
  return EarlyEventJson(e,DualPrefix(seconds),extra,seconds==180?MADualSetup(info.setup):"");
@@ -42,19 +45,22 @@ bool DualPrepareDay() {
  dualWritable=true;return true;
 }
 void InitDual() {
+ ArrayResize(dualRecoveries,0);
+ ArrayResize(dualWarnings,0);
  dualReady=false;dualWritable=false;dualDay="";dualRetryAt=0;
  dualFastThrough=earlyBaseline;dualMainThrough=earlyBaseline;dualClosed=0;
  if(EarlyMode==MA_EARLY_CLASSIC||MQLInfoInteger(MQL_TESTER)) return;
- dualScope="early-dual-v3|"+earlyScope;DualPrepareDay();
+ dualScope="early-dual-v4|"+earlyScope;DualPrepareDay();
 }
 bool DualRetryDue(const datetime closed) {
  return EarlyMode!=MA_EARLY_CLASSIC&&(!dualReady||closed-dualClosed>=180)&&GetTickCount64()>=dualRetryAt;
 }
-void RefreshDual(const MAFlowRow &rows[],const MAEarlyContext &c5[],const MAEarlyContext &ch[],const MAZone &zones[]) {
+void RefreshDual(const MAFlowRow &rows[],const MAEarlyContext &c5[],const MAEarlyContext &ch[],const MAZone &zones[],const datetime parentsFrom) {
  datetime cutoff=earlyM1[ArraySize(earlyM1)-1].time+60;
  MAFlowRow r3[];MAEarlyContext c3[];
  dualRetryAt=GetTickCount64()+10000;dualClosed=0;dualCloud=0;dualAlignment=0;
  dualReady=false;ArrayResize(dualSteps,0);ArrayResize(dualMain,0);ArrayResize(dualMainFacts,0);
+ ArrayResize(dualRecoveries,0);
  if(EarlyRates(PERIOD_M3,EarlyHistoryBars/3+220,dualM3,dualQuality)) {
   int n=ArraySize(dualM3);
   while(n>0&&dualM3[n-1].time+180>cutoff) n--;
@@ -63,6 +69,7 @@ void RefreshDual(const MAFlowRow &rows[],const MAEarlyContext &c5[],const MAEarl
    MAEarlyContexts(dualM3,r3,180,c3);
    if(ArraySize(c3)==n&&cutoff-c3[n-1].closed<180) {
     MAM3Structure(dualM3,r3,c3,cutoff,dualSteps);
+    MAM3Recoveries(dualM3,r3,cutoff,dualRecoveries);
     dualReady=true;dualClosed=c3[n-1].closed;dualCloud=c3[n-1].cloud;dualAlignment=c3[n-1].alignment;
    } else dualQuality="確定M3の同期待ち";
   } else dualQuality="M3の履歴待ち";
@@ -72,8 +79,10 @@ void RefreshDual(const MAFlowRow &rows[],const MAEarlyContext &c5[],const MAEarl
  for(int i=0;i<ArraySize(earlyM1);i++)
   if(i==0||(long)earlyM1[i].time/86400!=(long)earlyM1[i-1].time/86400) starts[i]=EarlyHasSessionStart(earlyM1[i].time);
  MADualVwap(earlyM1,starts,vwap);
- MADualAnalyze(earlyM1,rows,60,earlyM1,vwap,c3,c5,ch,zones,earlyClassic,_Point,cutoff,dualFiltered,dualFastFacts);
- if(dualReady) MADualAnalyze(dualM3,r3,180,earlyM1,vwap,c3,c5,ch,zones,earlyClassic,_Point,cutoff,dualMain,dualMainFacts);
+ MAM3Hold unused[];
+ MADualAnalyze(earlyM1,rows,60,earlyM1,vwap,c3,c5,ch,zones,earlyClassic,_Point,cutoff,dualFiltered,dualFastFacts,dualSteps,unused);
+ ArrayResize(dualHolds,0);ArrayResize(dualWarnings,0);
+ if(dualReady) MADualAnalyze(dualM3,r3,180,earlyM1,vwap,c3,c5,ch,zones,earlyClassic,_Point,cutoff,dualMain,dualMainFacts,dualSteps,dualHolds,parentsFrom);
 }
 bool DualWasReserved(const MAEarlyEvent &e) {
  MAEarlyEvent entry=e;entry.closed=e.episode;entry.type=1;
@@ -105,6 +114,12 @@ bool DualCommit(const string id,const string receipt) {
  if(!ok) return false;
  return MAObservationRemember(id,receipt,dualIDs,dualReceipts,dualKnown,dualHashes)==1;
 }
+// Initial M3 context only. Ending events inherit these facts from the signal.
+string DualContextTag(const MADualEvidence &info,const bool full=false) {
+ if(info.counterReaction) return full?" 逆行・回復未確認":" 逆行";
+ if(info.drive) return full?" M5反対帯内":" M5帯内";
+ return "";
+}
 bool RecordDualLane(const MAEarlyEvent &events[],const MADualEvidence &facts[],const int seconds,
  const datetime through,const datetime now,const MqlTick &t) {
  for(int i=0;i<ArraySize(events);i++) {
@@ -119,14 +134,117 @@ bool RecordDualLane(const MAEarlyEvent &events[],const MADualEvidence &facts[],c
    ",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+suppression+"\"}";
   if(!DualCommit(id,receipt)) return false;
   if(reserved) {
+   string tag=DualContextTag(facts[i],true);
+   if(e.type!=1&&tag!="") tag="（初回"+tag+"）";
    Alert(_Symbol," 確定M3 ",(e.side>0?"BULL ":"BEAR "),MAEarlyGradeName(e.grade),e.type==1?" 新規 ":" 撤回 ",
-    MADualLabel(facts[i].setup)," | ",TimeToString(e.closed,TIME_DATE|TIME_MINUTES)," broker | ",
+    MADualLabel(facts[i].setup),tag," | ",TimeToString(e.closed,TIME_DATE|TIME_MINUTES)," broker | ",
     DoubleToString(e.price,_Digits)," | M3終値境界 ",DoubleToString(e.boundary,_Digits),
     " | 元判定 ",TimeToString(e.episode,TIME_MINUTES));
    if(EarlySound) PlaySound("alert.wav");
   }
  }
  return true;
+}
+// Six fields for the existing journal, with an independent namespace.
+// Neither the rank nor the identity can reserve a regular withdrawal.
+string M3WarningID(const MAM3Warning &w) {
+ return "m3-warning-v1:M3:"+IntegerToString((long)w.closed)+":"+IntegerToString(w.side)+":VWAP:WARNING";
+}
+string M3WarningLabel(const int side) {
+ return side>0?"M3 BULL A!":"M3 BEAR A!";
+}
+string M3WarningJson(const MAM3Warning &w) {
+ return "{\"id\":\""+M3WarningID(w)+"\",\"spec\":\"m3-warning-v1\",\"sourceFrame\":\"M3\",\"event\":\"WARNING\""+
+  ",\"isEntry\":false,\"rank\":\"A!\",\"side\":\""+(w.side>0?"BULL":"BEAR")+"\",\"setup\":\""+MADualSetup(w.setup)+
+  "\",\"confirmedServerTime\":"+IntegerToString((long)w.closed)+",\"price\":"+JNumber(w.price)+
+  ",\"dayVWAP\":"+JNumber(w.vwap)+",\"previousClose\":"+JNumber(w.previousClose)+",\"previousM3VWAP\":"+JNumber(w.previousVWAP)+
+  ",\"reference\":"+JNumber(w.reference)+",\"atrBefore\":"+JNumber(w.atrBefore)+",\"bodyATR\":"+JNumber(w.bodyATR)+
+  ",\"directionalClosePosition\":"+JNumber(w.closePosition)+",\"activityRatio\":"+(w.volumeRatio>=0?JNumber(w.volumeRatio):"null")+
+  ",\"obstacleSpaceR\":"+JNumber(w.spaceR)+",\"opposingZone\":true,\"confirmedStructure\":true,\"m5Aligned\":true,\"cloudContext\":true}";
+}
+bool M3WarningEligible(const MAM3Warning &w,const datetime now) {
+ return EarlyMode!=MA_EARLY_CLASSIC&&earlyNotify&&NotifyM3Warnings&&EarlyMinimumNoticeRank<=2&&
+  dualReady&&w.closed==dualClosed&&earlyBaseline>0&&w.closed>earlyBaseline&&w.closed<=now&&now-w.closed<=90;
+}
+bool RecordM3Warnings(const datetime through,const datetime now,const MqlTick &t) {
+ if(!dualReady||ArraySize(dualWarnings)==0) return true;
+ MAM3Warning w=dualWarnings[ArraySize(dualWarnings)-1];
+ if(w.closed!=dualClosed||!MAObservationFreshAfter(w.closed,earlyBaseline,through,now)) return true;
+ string id=M3WarningID(w);
+ if(MAObservationFind(id,dualKnown)>=0) return true;
+ bool reserved=M3WarningEligible(w,now);
+ string suppression=!earlyNotify||!NotifyM3Warnings?"OFF":reserved?"NONE":"RANK_OR_AGE";
+ string receipt="{\"event\":"+M3WarningJson(w)+",\"observedServerTime\":"+IntegerToString((long)now)+
+  ",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+
+  ",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+suppression+"\"}";
+ if(!DualCommit(id,receipt)) return false;
+ if(reserved) {
+  Alert(_Symbol," ",M3WarningLabel(w.side)," 方向警戒のみ・反対帯内 | ",TimeToString(w.closed,TIME_DATE|TIME_MINUTES),
+   " broker | 終値 ",DoubleToString(w.price,_Digits)," | VWAP ",DoubleToString(w.vwap,_Digits)," | 通常Aと別・新規推奨なし");
+  if(EarlySound) PlaySound("alert.wav");
+ }
+ return true;
+}
+void ExportM3Warnings(const int file) {
+ AiWrite(file,",\"m3Warnings\":{\"spec\":\"m3-warning-v1\",\"reconstructedHistory\":true,\"show\":"+JBool(ShowM3Warnings)+
+  ",\"notify\":"+JBool(NotifyM3Warnings)+",\"events\":[");
+ bool first=true;
+ if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualWarnings);i++) {
+  MAM3Warning w=dualWarnings[i];if(w.closed>dualClosed||w.closed>earlyProcessed) continue;
+  if(!first) AiWrite(file,",");first=false;
+  AiWrite(file,M3WarningJson(w));
+ }
+ AiWrite(file,"]}");
+}
+string M3RecoveryID(const MAM3Recovery &s) {
+ return "m3-recovery-v1:M3:"+IntegerToString((long)s.closed)+":"+IntegerToString(s.side)+":EMA13:WATCH";
+}
+string M3RecoveryJson(const MAM3Recovery &s) {
+ return "{\"id\":\""+M3RecoveryID(s)+"\",\"spec\":\"m3-recovery-v1\",\"event\":\"WATCH\",\"sourceFrame\":\"M3\""+
+  ",\"isEntry\":false,\"rank\":null,\"side\":\""+(s.side>0?"BULL":"BEAR")+"\",\"confirmedServerTime\":"+IntegerToString((long)s.closed)+
+  ",\"price\":"+JNumber(s.price)+",\"bodyATR\":"+JNumber(s.bodyATR)+",\"directionalClosePosition\":"+JNumber(s.closePosition)+
+  ",\"priorMoveATR\":"+JNumber(s.priorMoveATR)+",\"reference\":"+JNumber(s.reference)+",\"ema13\":"+JNumber(s.ema13)+"}";
+}
+// A regular notification or A! for the same close and side has priority.
+bool M3RecoveryCovered(const MAM3Recovery &s) {
+ for(int i=ArraySize(dualMain)-1;i>=0&&dualMain[i].closed>=s.closed;i--) {
+  MAEarlyEvent e=dualMain[i];
+  if(e.closed==s.closed&&e.side==s.side&&e.type==1&&DualWasReserved(e)) return true;
+ }
+ for(int k=ArraySize(dualWarnings)-1;k>=0&&dualWarnings[k].closed>=s.closed;k--) {
+  if(dualWarnings[k].closed!=s.closed||dualWarnings[k].side!=s.side) continue;
+  int pos=MAObservationFind(M3WarningID(dualWarnings[k]),dualIDs);
+  if(pos>=0&&StringFind(dualReceipts[pos],"\"notificationReserved\":true,")>=0) return true;
+ }
+ return false;
+}
+bool RecordM3Recovery(const datetime through,const datetime now,const MqlTick &t) {
+ int n=ArraySize(dualRecoveries);
+ if(n==0||EarlyMode==MA_EARLY_CLASSIC||!dualReady||!NotifyM3Recovery||!earlyNotify||
+    EarlyMinimumNoticeRank>2||earlyBaseline<=0) return true;
+ MAM3Recovery s=dualRecoveries[n-1];
+ if(s.closed!=dualClosed||!MAObservationFreshAfter(s.closed,earlyBaseline,through,now)||now-s.closed>90) return true;
+ string id=M3RecoveryID(s);
+ if(MAObservationFind(id,dualKnown)>=0||M3RecoveryCovered(s)) return true;
+ string receipt="{\"event\":"+M3RecoveryJson(s)+",\"observedServerTime\":"+IntegerToString((long)now)+
+  ",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+
+  ",\"notificationReserved\":true,\"deliveryReceipt\":false,\"suppression\":\"NONE\"}";
+ if(!DualCommit(id,receipt)) return false;
+ Alert(_Symbol," M3 反転候補",(s.side>0?"↑":"↓"),"（試験） ",TimeToString(s.closed,TIME_DATE|TIME_MINUTES),
+  " broker | 終値 ",DoubleToString(s.price,_Digits)," | EMA13・直近3本を突破。反対帯と余地は未判定");
+ if(EarlySound) PlaySound("alert.wav");
+ return true;
+}
+void ExportM3Recoveries(const int file) {
+ AiWrite(file,",\"m3Recoveries\":{\"spec\":\"m3-recovery-v1\",\"reconstructedHistory\":true,\"show\":"+JBool(ShowM3Recovery)+
+  ",\"notify\":"+JBool(NotifyM3Recovery)+",\"events\":[");
+ bool first=true;
+ if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualRecoveries);i++) {
+  MAM3Recovery s=dualRecoveries[i];if(s.closed>dualClosed||s.closed>earlyProcessed) continue;
+  if(!first) AiWrite(file,",");first=false;
+  AiWrite(file,M3RecoveryJson(s));
+ }
+ AiWrite(file,"]}");
 }
 void RecordDual() {
  if(EarlyMode==MA_EARLY_CLASSIC||MQLInfoInteger(MQL_TESTER)||!earlyStoreOK||!DualPrepareDay()||earlyBaseline<=0) return;
@@ -136,6 +254,8 @@ void RecordDual() {
  if(earlyProcessed>dualFastThrough) dualFastThrough=earlyProcessed;
  if(!dualReady||t.time<dualClosed) return;
  if(!RecordDualLane(dualMain,dualMainFacts,180,dualMainThrough,now,t)) {dualWritable=false;return;}
+ if(!RecordM3Warnings(dualMainThrough,now,t)) {dualWritable=false;return;}
+ if(!RecordM3Recovery(dualMainThrough,now,t)) {dualWritable=false;return;}
  if(dualClosed>dualMainThrough) dualMainThrough=dualClosed;
 }
 void ExportDualLane(const int file,const MAEarlyEvent &events[],const MADualEvidence &facts[],const int seconds) {
@@ -176,22 +296,62 @@ void ExportDualStructure(const int file) {
  }
  AiWrite(file,"]}");
 }
+// Only a separate, later observation. Never place this result in DualEventJson.
+int DualNextIndex(const MAEarlyEvent &e) {
+ if(!earlyReady||!dualReady||e.type!=1||e.closed+180>dualClosed||e.closed+180>earlyProcessed) return -1;
+ int lo=0,hi=ArraySize(dualM3)-1;
+ while(lo<=hi) {
+  int mid=lo+(int)MathFloor((hi-lo)/2.0);
+  if(dualM3[mid].time==e.closed) return dualM3[mid].tick_volume>0?mid:-1;
+  if(dualM3[mid].time<e.closed) lo=mid+1;else hi=mid-1;
+ }
+ return -1;
+}
+void ExportDualContext(const int file) {
+ AiWrite(file,",\"m3Context\":{\"spec\":\"m3-context-v1\",\"reconstructedHistory\":true,\"notificationEnabled\":false"+
+  ",\"showDetails\":"+JBool(ShowM3Details)+",\"showHolds\":"+JBool(ShowM3Holds)+",\"reviews\":[");
+ bool first=true;
+ if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualMain);i++) {
+  MAEarlyEvent e=dualMain[i];if(e.type!=1||e.closed>dualClosed||e.closed>earlyProcessed) continue;
+  MADualEvidence info=dualMainFacts[i];
+  int k=DualNextIndex(e);
+  string next="null";
+  if(k>=0) next="{\"confirmedServerTime\":"+IntegerToString((long)(e.closed+180))+
+   ",\"directionalPriceChange\":"+JNumber(e.side*(dualM3[k].close-e.price))+"}";
+  if(!first) AiWrite(file,",");first=false;
+  AiWrite(file,"{\"id\":\""+DualPrefix(180)+EarlyID(e)+"\",\"nearVWAP\":"+
+   (info.vwap>0&&e.atrBefore>0?JBool(MADualNearVWAP(e,info)):"null")+",\"nextM3\":"+next+"}");
+ }
+ AiWrite(file,"],\"holds\":[");
+ first=true;
+ if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualHolds);i++) {
+  MAM3Hold h=dualHolds[i];if(h.closed>dualClosed||h.closed>earlyProcessed) continue;
+  if(!first) AiWrite(file,",");first=false;
+  AiWrite(file,"{\"confirmedServerTime\":"+IntegerToString((long)h.closed)+",\"side\":"+IntegerToString(h.side)+
+   ",\"setup\":\"M3_PULLBACK_HOLD\",\"reason\":\""+(h.inside?"IN_OPPOSING_ZONE":"NEAR_OBSTACLE")+
+   "\",\"price\":"+JNumber(h.price)+",\"pairMoveATR\":"+JNumber(h.pairMoveATR)+",\"obstacleSpaceR\":"+JNumber(h.spaceR)+"}");
+ }
+ AiWrite(file,"]}");
+}
 // Display selection never participates in the decision or receipt identity.
 bool DualM1Markers() {
  return _Period==PERIOD_M1&&EarlyMode!=MA_EARLY_M3_ONLY;
 }
 void ExportDual(const int file) {
  if(EarlyMode==MA_EARLY_CLASSIC) {AiWrite(file,",\"mode\":\"CLASSIC_M1\"");return;}
- AiWrite(file,",\"mode\":\""+(EarlyMode==MA_EARLY_DUAL?"DUAL_FILTERED":EarlyMode==MA_EARLY_M3_ONLY?"M3_ONLY":"M3_KEEP_M1")+"\",\"dual\":{\"spec\":\"early-dual-v3\",\"displaySpec\":\""+(DualM1Markers()&&EarlyMode==MA_EARLY_M3_KEEP?"early-v2":"early-dual-v3")+
+ AiWrite(file,",\"mode\":\""+(EarlyMode==MA_EARLY_DUAL?"DUAL_FILTERED":EarlyMode==MA_EARLY_M3_ONLY?"M3_ONLY":"M3_KEEP_M1")+"\",\"dual\":{\"spec\":\"early-dual-v4\",\"displaySpec\":\""+(DualM1Markers()&&EarlyMode==MA_EARLY_M3_KEEP?"early-v2":"early-dual-v4")+
   "\",\"displayFrame\":\""+FrameName(_Period)+"\",\"markerSources\":"+(DualM1Markers()?"[\"M1\",\"M3\"]":"[\"M3\"]")+
   ",\"m3MarkerTime\":\"CONFIRMED_CLOSE\",\"noticeFrame\":\"M3\",\"reconstructedHistory\":true"+
   ",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(EarlyMinimumNoticeRank)+
   "\",\"minimumDisplayRank\":\""+MAEarlyGradeName(EarlyMinimumDisplayRank)+"\",\"m1Available\":"+JBool(earlyReady)+
   ",\"m3Available\":"+JBool(earlyReady&&dualReady)+",\"m3Quality\":\""+MAJsonEscape(dualQuality)+"\",\"m3CutoffServerTime\":"+IntegerToString((long)dualClosed)+
   ",\"m3Cloud\":"+(earlyReady&&dualReady?IntegerToString(dualCloud):"null")+",\"m3Alignment\":"+(earlyReady&&dualReady?IntegerToString(dualAlignment):"null")+
+  ",\"writerStatus\":\""+(earlyLease==INVALID_HANDLE?"LEASE_UNAVAILABLE":earlyStoreOK&&dualWritable?"READY":"LEDGER_UNAVAILABLE")+"\""+
   ",\"ledgerWritable\":"+JBool(earlyStoreOK&&dualWritable)+",\"duplicateReceiptConflicts\":"+IntegerToString(dualConflicts)+
   ",\"m1ObservationThrough\":"+IntegerToString((long)dualFastThrough)+",\"m3ObservationThrough\":"+IntegerToString((long)dualMainThrough)+",\"m1Events\":");
- ExportDualLane(file,dualFiltered,dualFastFacts,60);ExportDualCautions(file);ExportDualStructure(file);AiWrite(file,",\"m3Events\":");ExportDualLane(file,dualMain,dualMainFacts,180);
+ ExportDualLane(file,dualFiltered,dualFastFacts,60);ExportDualCautions(file);ExportDualStructure(file);ExportDualContext(file);ExportM3Warnings(file);
+ ExportM3Recoveries(file);
+ AiWrite(file,",\"m3Events\":");ExportDualLane(file,dualMain,dualMainFacts,180);
  AiWrite(file,",\"observedReceipts\":[");
  for(int i=0;i<ArraySize(dualReceipts);i++) {if(i>0) AiWrite(file,",");AiWrite(file,dualReceipts[i]);}
  AiWrite(file,"],\"m3Candles\":");ExportEarlyCandles(file,dualM3);AiWrite(file,"}");

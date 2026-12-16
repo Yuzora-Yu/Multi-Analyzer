@@ -27,9 +27,82 @@ int MADualCaution(const MAEarlyEvent &events[],const int index) {
 struct MADualEvidence {
  datetime m3Closed;
  int cloud3,setup;
- double vwap,pairMoveATR;
- bool breakoutPriority,counterReaction;
+ double vwap,pairMoveATR,nextObstacleATR;
+ bool breakoutPriority,counterReaction,drive;
 };
+// A missed retest is context, never an MAEarlyEvent. It has no grade,
+// episode, notification, pending lifetime or influence on a later decision.
+struct MAM3Hold {
+ datetime closed;
+ int side;
+ double price,spaceR,pairMoveATR;
+ bool inside;
+};
+// Independent warning only. Not an episode, withdrawal, or entry grade.
+struct MAM3Warning {
+ datetime closed;
+ int side,setup;
+ double price,vwap,previousClose,previousVWAP,bodyATR,volumeRatio,closePosition,atrBefore,reference,boundary,spaceR;
+};
+MAM3Warning dualWarnings[];
+// Separate observation. Never a SIGNAL, upgrade, entry or withdrawal.
+struct MAM3Recovery {
+ datetime closed;
+ int side;
+ double price,bodyATR,closePosition,priorMoveATR,reference,ema13;
+};
+void MAM3Recoveries(const MqlRates &bars[],const MAFlowRow &rows[],const datetime cutoff,MAM3Recovery &out[]) {
+ ArrayResize(out,0);
+ int n=ArraySize(bars);
+ if(ArraySize(rows)!=n) return;
+ datetime bullAt=0,bearAt=0;
+ int start=0;
+ for(int i=0;i<n;i++) {
+  MqlRates b=bars[i];
+  datetime closed=b.time+180;
+  if(closed>cutoff) break;
+  if(i>0&&b.time!=bars[i-1].time+180) start=i;
+  if(b.tick_volume<=0) {start=i+1;continue;}
+  if(i<144||i-start<10||!rows[i].ready||!rows[i-1].ready||rows[i-1].atr<=0||b.high<=b.low) continue;
+  double atr=rows[i-1].atr;
+  int side=b.close>b.open?1:-1;
+  datetime prior=side>0?bullAt:bearAt;
+  if(prior>0&&closed-prior<720) continue;
+  double body=MathAbs(b.close-b.open)/atr;
+  double position=(side>0?b.close-b.low:b.high-b.close)/(b.high-b.low);
+  double drift=side*(bars[i-10].close-bars[i-1].close);
+  if(body<.8||position<.8||drift<=atr||side*(bars[i-1].close-rows[i-1].e13)>0||
+     side*(b.close-rows[i].e13)<=0) continue;
+  double edge=side>0?bars[i-1].high:bars[i-1].low;
+  for(int k=2;k<=3;k++) edge=side>0?MathMax(edge,bars[i-k].high):MathMin(edge,bars[i-k].low);
+  if(side*(b.close-edge)<=0) continue;
+  MAM3Recovery s;
+  s.side=side;s.closed=closed;s.price=b.close;s.bodyATR=body;s.closePosition=position;
+  s.priorMoveATR=drift/atr;s.reference=edge;s.ema13=rows[i].e13;
+  int size=ArraySize(out);if(ArrayResize(out,size+1)!=size+1) {ArrayResize(out,0);return;}
+  out[size]=s;
+  if(side>0) bullAt=closed;else bearAt=closed;
+ }
+}
+bool MAM3WarningOK(const MAEarlyEvent &e,const MADualEvidence &info,const bool fast,
+ const MqlRates &m1[],const double &vwap[],const int j1,const double previousClose,
+ const datetime lastWarning,const datetime lastSignal) {
+ if((info.setup!=1&&info.setup!=4)||info.drive||!e.opposingZone||e.spaceR!=0||
+    !fast||!e.structureBreak||!e.m5Aligned||!e.cloudContext||e.atrBefore<=0||
+    e.bodyATR<.8||e.closePosition<.8||info.vwap<=0||previousClose<=0) return false;
+ if((lastWarning>0&&e.closed-lastWarning<720)||(lastSignal>0&&e.closed-lastSignal<720)) return false;
+ if(j1<3||j1>=ArraySize(m1)||ArraySize(vwap)!=ArraySize(m1)||vwap[j1-3]<=0||
+    MathFloor((double)m1[j1-3].time/86400)!=MathFloor((double)m1[j1].time/86400)) return false;
+ for(int k=0;k<=3;k++) if(m1[j1-k].time+60!=e.closed-60*k||m1[j1-k].tick_volume<=0) return false;
+ return e.side*(previousClose-vwap[j1-3])<=0&&e.side*(e.price-info.vwap)>0;
+}
+bool MADualNearVWAP(const MAEarlyEvent &e,const MADualEvidence &info) {
+ return info.vwap>0&&e.atrBefore>0&&MathAbs(e.price-info.vwap)<=.25*e.atrBefore;
+}
+bool MADualHoldOK(const MAEarlyEvent &e,const MAM3Step &s,const datetime lastSignal,const datetime lastHold) {
+ return e.spaceR>=0&&e.spaceR<.75&&s.closed==e.closed&&s.side==e.side&&!s.breached&&
+  (lastSignal==0||e.closed-lastSignal>=720)&&(lastHold==0||e.closed-lastHold>=720);
+}
 string MADualSetup(const int setup) {
  return setup==5?"M3_PULLBACK_HOLD":setup==1?"RANGE_BREAK":setup==2?"PARENT_REVERSAL":setup==3?"PULLBACK":"DISPLACEMENT";
 }
@@ -94,6 +167,41 @@ double MADualPivotRoom(const MAEarlyContext &ctx,const int side,const double pri
 bool MADualRoomOK(const double space,const bool occupied,const int grade) {
  return !occupied&&(space<0?grade<2:space>=.75);
 }
+// v4 only. Never wait for a later confirmation or apply M3 rules to M1.
+bool MADualM3Quality(const MAEarlyEvent &e,const MADualEvidence &info) {
+ // A VWAP touch alone says nothing about acceptance. For unsupported
+ // one-bar triggers require the close to retain most of the move.
+ if(info.setup==3||info.setup==5) return true;
+ return e.structureBreak||e.m5Aligned||e.closePosition>=.8;
+}
+// The only removable obstruction is a pre-existing M5 band containing
+// this close. Keep the original R and opposingZone for grading and export.
+double MADualDriveATR(const MAEarlyEvent &e,const MADualEvidence &info,const bool fast,
+ const MAM3Step &s,const datetime lastLeg,const datetime prior,const MAEarlyContext &m5,
+ const MAEarlyContext &h1,const MAZone &zones[]) {
+ if((info.setup!=1&&info.setup!=4)||!fast||!e.structureBreak||!e.m5Aligned||!e.cloudContext||
+    e.bodyATR<.8||e.closePosition<.8||e.atrBefore<=0||e.spaceR!=0||!e.opposingZone) return -1;
+ if(s.closed!=e.closed||s.side!=e.side||s.breached||s.began<=0||s.began>e.closed||s.began==lastLeg||
+    (prior>0&&e.closed-prior<720)||(info.vwap>0&&e.side*(e.price-info.vwap)<=0)) return -1;
+ double hard=MAEarlyObstacle(zones,e.closed,e.closed,e.side,e.price,900);
+ if(hard<.75*e.atrBefore) return -1;
+ hard=MADualPivotRoom(m5,e.side,e.price,hard);
+ hard=MADualPivotRoom(h1,e.side,e.price,hard);
+ if(hard<.75*e.atrBefore) return -1;
+ bool overlap=false;
+ for(int z=0;z<ArraySize(zones);z++) {
+  if(zones[z].seconds!=300||zones[z].side!=-e.side||!MAEarlyZoneKnown(zones[z],e.closed,e.closed)) continue;
+  if(e.price>=zones[z].low&&e.price<=zones[z].high) {
+   if(zones[z].formed>e.source) return -1;
+   overlap=true;continue;
+  }
+  double ahead=e.side>0?zones[z].low-e.price:e.price-zones[z].high;
+  if(ahead<0) continue;
+  if(ahead<.5*e.atrBefore) return -1;
+  hard=MathMin(hard,ahead);
+ }
+ return overlap?hard/e.atrBefore:-1;
+}
 void MADualAppend(MAEarlyEvent &out[],MADualEvidence &facts[],const MAEarlyEvent &e,const MADualEvidence &info) {
  int n=ArraySize(out);MAEarlyAppend(out,e);ArrayResize(facts,n+1);facts[n]=info;
 }
@@ -122,9 +230,13 @@ int MADualResolveM3(const int setup,const int independent,const bool beyondSwing
 void MADualAnalyze(const MqlRates &bars[],const MAFlowRow &rows[],const int seconds,
  const MqlRates &m1[],const double &vwap[],const MAEarlyContext &m3[],const MAEarlyContext &m5[],
  const MAEarlyContext &h1[],const MAZone &zones[],const MAEarlyEvent &classic[],const double point,
- const datetime cutoff,MAEarlyEvent &out[],MADualEvidence &facts[]) {
- ArrayResize(out,0);ArrayResize(facts,0);
+ const datetime cutoff,MAEarlyEvent &out[],MADualEvidence &facts[],const MAM3Step &steps[],MAM3Hold &holds[],
+ const datetime parentsFrom=0) {
+ ArrayResize(out,0);ArrayResize(facts,0);ArrayResize(holds,0);
+ datetime heldBull=0,heldBear=0,driveLeg=0;
  bool mainLane=seconds==180;
+ datetime lastWarning=0;
+ if(mainLane) ArrayResize(dualWarnings,0);
  if((!mainLane&&seconds!=60)||ArraySize(bars)!=ArraySize(rows)||ArraySize(m1)!=ArraySize(vwap)||point<=0) return;
  int j1=-1,j3=-1,j5=-1,jh=-1,next=0,start=0;
  int pending[];MAEarlyEvent bull,bear;ZeroMemory(bull);ZeroMemory(bear);
@@ -220,6 +332,7 @@ void MADualAnalyze(const MqlRates &bars[],const MAFlowRow &rows[],const int seco
   }
   double risk=side*(b.close-e.boundary);if(risk<=0) continue;
   double room=MAEarlyObstacle(zones,closed,closed,side,b.close,300);
+  bool inside=room==0;
   if(have5) room=MADualPivotRoom(m5[j5],side,b.close,room);
   if(haveH) room=MADualPivotRoom(h1[jh],side,b.close,room);
   e.spaceR=room>=0?room/risk:-1;
@@ -228,11 +341,40 @@ void MADualAnalyze(const MqlRates &bars[],const MAFlowRow &rows[],const int seco
    e.localSpaceR=local>=0?local/risk:-1;
   }
   e.opposingZone=e.opposingZone||e.localSpaceR==0||room==0;
-  if((pair&&e.spaceR<0)||!MADualRoomOK(e.spaceR,e.opposingZone,e.grade)) continue;
-  if(mainLane) e.grade=MAEarlyGrade(e.structureBreak,e.sweep,fast,e.m5Aligned,e.h1Aligned,e.volumeRatio,
-    body,e.spaceR,b.spread>0?b.spread*point/risk:-1,true,e.opposingZone);
+  if(mainLane&&!MADualM3Quality(e,info)) continue;
   MAEarlyEvent previous=side>0?bull:bear;
+  if(mainLane&&inside&&have5&&haveH&&parentsFrom>0&&parentsFrom<=closed&&i<ArraySize(steps)) {
+   double distance=MADualDriveATR(e,info,fast,steps[i],driveLeg,previous.closed,m5[j5],h1[jh],zones);
+   if(distance>0) {info.drive=true;info.nextObstacleATR=distance;}
+  }
+  if(!info.drive&&((pair&&e.spaceR<0)||!MADualRoomOK(e.spaceR,e.opposingZone,e.grade))) {
+   // Require a real containing opposing band, never merely a nearby pivot.
+   if(mainLane&&inside&&have5&&haveH&&parentsFrom>0&&parentsFrom<=closed&&
+      MAM3WarningOK(e,info,fast,m1,vwap,j1,bars[i-1].close,lastWarning,previous.closed)) {
+    MAM3Warning warning;
+    warning.closed=closed;warning.side=side;warning.setup=info.setup;warning.price=e.price;
+    warning.vwap=info.vwap;warning.previousClose=bars[i-1].close;warning.previousVWAP=vwap[j1-3];
+    warning.atrBefore=atr;warning.bodyATR=body;warning.closePosition=pos;warning.volumeRatio=e.volumeRatio;
+    warning.reference=e.reference;warning.boundary=e.boundary;warning.spaceR=e.spaceR;
+    int w=ArraySize(dualWarnings);
+    if(ArrayResize(dualWarnings,w+1)==w+1) {dualWarnings[w]=warning;lastWarning=closed;}
+   }
+   if(pair&&i<ArraySize(steps)&&MADualHoldOK(e,steps[i],side>0?bull.closed:bear.closed,side>0?heldBull:heldBear)) {
+    MAM3Hold h;h.closed=closed;h.side=side;h.price=e.price;h.spaceR=e.spaceR;
+    h.pairMoveATR=info.pairMoveATR;h.inside=inside;
+    int n=ArraySize(holds);
+    if(ArrayResize(holds,n+1)==n+1) {
+     holds[n]=h;
+     if(side>0) heldBull=closed;else heldBear=closed;
+    }
+   }
+   continue;
+  }
+  if(info.drive) e.grade=1;
+  else if(mainLane) e.grade=MAEarlyGrade(e.structureBreak,e.sweep,fast,e.m5Aligned,e.h1Aligned,e.volumeRatio,
+    body,e.spaceR,b.spread>0?b.spread*point/risk:-1,true,e.opposingZone);
   if(!MADualFresh(e,previous,info.setup)) continue;
+  if(info.drive) driveLeg=steps[i].began;
   keep=0;
   for(int k=0;k<ArraySize(pending);k++) {
    int p=pending[k];

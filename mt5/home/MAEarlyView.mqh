@@ -29,6 +29,22 @@ string EarlyEventJson(const MAEarlyEvent &e,const string idPrefix="",const strin
  return "{\"id\":\""+idPrefix+EarlyID(e)+"\",\"episodeConfirmedServerTime\":"+IntegerToString((long)e.episode)+",\"sourceServerTime\":"+IntegerToString((long)e.source)+",\"confirmedServerTime\":"+IntegerToString((long)e.closed)+",\"side\":\""+(e.side>0?"BULL":"BEAR")+"\",\"rank\":\""+MAEarlyGradeName(e.grade)+"\",\"event\":\""+MAEarlyTypeName(e.type)+"\",\"price\":"+JNumber(e.price)+",\"withdrawalClose\":"+JNumber(e.boundary)+",\"reference\":"+JNumber(e.reference)+",\"trigger\":\""+(trigger==""?MAEarlyReasonName(e.reason):trigger)+"\",\"atrBefore\":"+JNumber(e.atrBefore)+",\"bodyATR\":"+JNumber(e.bodyATR)+",\"directionalClosePosition\":"+JNumber(e.closePosition)+",\"activityRatio\":"+(e.volumeRatio>=0?JNumber(e.volumeRatio):"null")+",\"sweepContext\":"+JBool(e.sweep)+",\"confirmedStructure\":"+JBool(e.structureBreak)+",\"m5Aligned\":"+JBool(e.m5Aligned)+",\"h1Aligned\":"+JBool(e.h1Aligned)+",\"obstacleSpaceR\":"+(e.spaceR>=0?JNumber(e.spaceR):"null")+",\"localObstacleSpaceR\":"+(e.localSpaceR>=0?JNumber(e.localSpaceR):"null")+",\"cloudContext\":"+JBool(e.cloudContext)+",\"cloudChangedServerTime\":"+IntegerToString((long)e.cloudChanged)+",\"zoneContext\":"+JBool(e.zoneContext)+",\"zoneFormedServerTime\":"+IntegerToString((long)e.zoneFormed)+",\"zoneSeconds\":"+IntegerToString(e.zoneSeconds)+",\"zoneLow\":"+JNumber(e.zoneLow)+",\"zoneHigh\":"+JNumber(e.zoneHigh)+",\"opposingZone\":"+JBool(e.opposingZone)+extra+"}";
 }
 #include "MAEarlyDualView.mqh"
+// Retry an unavailable writer only. Never bypass exclusivity, steal the lease,
+// or replay the unobserved interval. Failed integrity checks remain fail-closed.
+ulong earlyWriterRetryAt=0;
+bool EarlyPrepareDay();
+void RetryEarlyWriter() {
+ if(earlyLease!=INVALID_HANDLE||MQLInfoInteger(MQL_TESTER)||GetTickCount64()<earlyWriterRetryAt) return;
+ earlyWriterRetryAt=GetTickCount64()+30000;
+ if(!TerminalInfoInteger(TERMINAL_CONNECTED)||TimeTradeServer()<=0) return;
+ earlyLease=FileOpen("MultiAnalyzerGold/EarlyAlerts/"+MAFileSymbol(_Symbol)+"-"+EarlyHash(earlyScope)+".lease",FILE_READ|FILE_WRITE|FILE_BIN);
+ if(earlyLease==INVALID_HANDLE) return;
+ earlyDay="";earlyExitDay="";dualDay="";
+ EarlyPrepareDay();EarlyExitPrepareDay();
+ if(EarlyMode!=MA_EARLY_CLASSIC) DualPrepareDay();
+ earlyBaseline=TimeTradeServer();earlyObservationThrough=earlyBaseline;earlyExitObservationThrough=earlyBaseline;
+ dualFastThrough=earlyBaseline;dualMainThrough=earlyBaseline;earlyDirty=true;
+}
 void EarlyReceiptRemember(const string id,const string json) {
  int result=MAObservationRemember(id,json,earlyIDs,earlyReceipts,earlyKnownIDs,earlyKnownHashes);
  if(result<0) earlyStoreOK=false;else if(result==2) earlyReceiptConflicts++;
@@ -55,6 +71,7 @@ void InitEarly() {
  earlyBaseline=TimeTradeServer();earlyObservationThrough=earlyBaseline;earlyExitObservationThrough=earlyBaseline;earlyProcessed=0;earlyReady=false;earlyDirty=true;
  earlyScope="early-v2|"+MAFileSymbol(_Symbol)+"|M1|"+IntegerToString((int)VolumeBasis)+"|"+IntegerToString(EarlyHistoryBars)+"|"+DoubleToString(_Point,12);
  earlyLease=FileOpen("MultiAnalyzerGold/EarlyAlerts/"+MAFileSymbol(_Symbol)+"-"+EarlyHash(earlyScope)+".lease",FILE_READ|FILE_WRITE|FILE_BIN);
+ earlyWriterRetryAt=GetTickCount64()+30000;
  EarlyPrepareDay();EarlyExitPrepareDay();InitDual();RefreshEarlyContinuity(true);
 }
 bool EarlyRates(const ENUM_TIMEFRAMES tf,const int count,MqlRates &c[],string &note) {
@@ -101,6 +118,7 @@ void RecordEarlyEvents() {
  earlyObservationThrough=MathMax(earlyObservationThrough,earlyProcessed);
 }
 void RefreshEarly(const bool force=false) {
+ RetryEarlyWriter();
  RefreshEarlyContinuity();
  if(GetTickCount64()<earlyRetryAt&&!force) return;
  MqlTick t;datetime now=TimeTradeServer();
@@ -122,7 +140,11 @@ void RefreshEarly(const bool force=false) {
  if(ready15) MAEarlyAddZones(earlyM15,900,"M15",zones);
  if(ready4) MAEarlyAddZones(earlyH4,14400,"H4",zones);
  MAEarlyAnalyze(earlyM1,rows,c5,ch,_Point,earlyClassic,zones);
- if(EarlyMode!=MA_EARLY_CLASSIC) RefreshDual(rows,c5,ch,zones);
+ if(EarlyMode!=MA_EARLY_CLASSIC) {
+  datetime parentsFrom=0;
+  if(ready15&&ready4) parentsFrom=(datetime)MathMax(earlyM15[59].time+900,earlyH4[59].time+14400);
+  RefreshDual(rows,c5,ch,zones,parentsFrom);
+ }
  ArrayResize(earlyEvents,0);
  if(EarlyMode==MA_EARLY_DUAL) ArrayCopy(earlyEvents,dualFiltered);
  else if(EarlyMode!=MA_EARLY_M3_ONLY) ArrayCopy(earlyEvents,earlyClassic);

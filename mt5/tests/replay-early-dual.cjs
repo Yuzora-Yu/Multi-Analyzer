@@ -23,7 +23,7 @@ function compare(data) {
   const days=Math.floor(b.time/86400),s=data.sessions.filter(x=>x.weekday===(days+4)%7);
   return b.time%86400<=(s.length?Math.min(...s.map(x=>x.startSeconds)):0);
  });
- const {classic,fast,main,f1,f3,vwap,withoutPair,previousM3,steps}=replay({m1,m3,m5,h1,m15,h4,point:data.point,starts},true);
+ const {classic,fast,main,f1,f3,vwap,withoutPair,previousM3,steps}=replay({m1,m3,m5,h1,m15,h4,point:data.point,starts},true,null,'v3');
  const start=Math.max(m1[151].time+60,m3[151].time+180),bars=new Map(m1.map((b,i)=>[b.time+60,i]));
  const byId=new Map(src.events.map(e=>[e.id,e]));
  const matched=classic.filter(e=>{
