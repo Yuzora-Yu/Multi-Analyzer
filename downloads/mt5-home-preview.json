@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0-home.25-preview.1",
+  "version": "1.0.0-home.26-preview.1",
   "baseVersion": "1.1.0-preview.15",
-  "mqlVersion": "1.176",
+  "mqlVersion": "1.177",
   "channel": "home-preview",
-  "file": "MultiAnalyzerGoldHome-1.0.0-home.25-preview.1.zip",
-  "bytes": 845936,
-  "sha256": "bb514fb1b82eda4dd7f63ce1e431a8071a5fc5699caae6d2dc43f53d900fcd2b",
-  "compiledSha256": "6aae4f6d81ef47f4b1e93ff893d0fb98975352ade7d8ec0d443ee749450bc70d",
+  "file": "MultiAnalyzerGoldHome-1.0.0-home.26-preview.1.zip",
+  "bytes": 850830,
+  "sha256": "7936faf795b7c6e28875cf5770171491ba61a119ce3cb54f0137fb2461f3563f",
+  "compiledSha256": "a1b8e48b556c66289f778b96727d62512d19e527bebd6882e52b414fbbed62ed",
   "compiler": {
     "errors": 0,
     "warnings": 0
@@ -14,7 +14,7 @@
   "signalSpec": "early-v2",
   "optionalSignalSpec": "early-dual-v4",
   "warningSpec": "m3-warning-v1",
-  "localAlerts": "M1 A/S by default; optional closed M3 only; B/C preserved in AI export",
+  "localAlerts": "Closed M3 B/A/S terminal popups by default; M1 display only in M3 modes; legacy M1 mode optional",
   "runtimeVerification": "Compiled and regression tested; live chart attachment and future predictive accuracy not verified",
   "emailBridgeIncluded": false,
   "automaticTrading": false,

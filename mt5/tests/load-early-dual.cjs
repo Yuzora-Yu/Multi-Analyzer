@@ -43,7 +43,7 @@ function load() {
   MAEarlyGrade:core.grade,MAEarlyCanNotify:core.canNotify,
   IntegerToString:String,JNumber:String,JBool:x=>String(!!x),StringFind:(s,x,i)=>s.indexOf(x,i),StringSplit:(s,sep,out)=>out.push(...s.split(sep)),StringSubstr:(s,i,n)=>s.substr(i,n),StringLen:s=>s.length,
   TimeToString:String,TIME_DATE:1,TIME_MINUTES:2,DoubleToString:(n,d)=>n.toFixed(d),_Digits:2,
-  MA_EARLY_CLASSIC:0,MA_EARLY_M3_KEEP:1,MA_EARLY_DUAL:2,MA_EARLY_M3_ONLY:3,CompactM1Cautions:false,ShowM3Structure:true,dualSteps:[],EarlyMode:2,earlyNotify:true,EarlyMinimumNoticeRank:2,EarlyMinimumDisplayRank:1,
+  MA_EARLY_CLASSIC:0,MA_EARLY_M3_KEEP:1,MA_EARLY_DUAL:2,MA_EARLY_M3_ONLY:3,CompactM1Cautions:false,ShowM3Structure:true,dualSteps:[],EarlyMode:2,earlyNotify:true,EarlyMinimumNoticeRank:2,M3MinimumNoticeRank:1,EarlyMinimumDisplayRank:1,
   earlyBaseline:1,earlyLease:1,INVALID_HANDLE:-1,earlyStoreOK:true,dualReady:true,dualIDs:[],dualReceipts:[],dualKnown:[],dualHashes:[],
   ShowM3Details:false,ShowM3Holds:false,dualHolds:[],earlyProcessed:0,
   ShowM3Warnings:true,NotifyM3Warnings:true,dualWarnings:[],

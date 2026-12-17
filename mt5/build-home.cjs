@@ -3,7 +3,7 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto');
 const {hash,page}=require('./release-tools.cjs');
 const root=path.resolve(__dirname,'..'),sourceDir=path.join(__dirname,'home');
-const version='1.0.0-home.25-preview.1',mqlVersion='1.176',baseVersion='1.1.0-preview.15';
+const version='1.0.0-home.26-preview.1',mqlVersion='1.177',baseVersion='1.1.0-preview.15';
 const compiler=process.env.MT5_METAEDITOR||'C:\\Program Files\\XMTrading MT5\\MetaEditor64.exe';
 // --local must not update the public downloads, manifests or HTML page.
 const local=process.argv.includes('--local');
@@ -31,7 +31,7 @@ const python=`import sys,zipfile,pathlib,json,hashlib\np=pathlib.Path(sys.argv[1
 const archive=local?path.join(stage,file):target;
 const result=cp.spawnSync('python',['-c',python,stage,archive,...names,'MultiAnalyzerGoldHome.ex5','manifest.json'],{encoding:'utf8',windowsHide:true});if(result.status!==0)throw Error('ZIP_VERIFY_FAILED_'+result.stderr);
 if(local)fs.renameSync(archive,target);
-const bytes=fs.readFileSync(target),meta={version,baseVersion,mqlVersion,channel:'home',file,bytes:bytes.length,sha256:hash(bytes),compiledSha256:hash(binary),compiler:{errors:0,warnings:0},signalSpec:'early-v2',optionalSignalSpec:'early-dual-v4',warningSpec:'m3-warning-v1',localAlerts:'M1 A/S by default; optional closed M3 only; B/C preserved in AI export',runtimeVerification:'Compiled and regression tested; live chart attachment and future predictive accuracy not verified',emailBridgeIncluded:false,automaticTrading:false};
+const bytes=fs.readFileSync(target),meta={version,baseVersion,mqlVersion,channel:'home',file,bytes:bytes.length,sha256:hash(bytes),compiledSha256:hash(binary),compiler:{errors:0,warnings:0},signalSpec:'early-v2',optionalSignalSpec:'early-dual-v4',warningSpec:'m3-warning-v1',localAlerts:'Closed M3 B/A/S terminal popups by default; M1 display only in M3 modes; legacy M1 mode optional',runtimeVerification:'Compiled and regression tested; live chart attachment and future predictive accuracy not verified',emailBridgeIncluded:false,automaticTrading:false};
 meta.recoverySpec='m3-recovery-v1';
 meta.recoveryDefaults={display:false,notify:false};
 if(local){

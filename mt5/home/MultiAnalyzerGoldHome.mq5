@@ -1,7 +1,7 @@
 #property copyright "Multi-Analyzer"
 #property link "https://yuzora-yu.github.io/Multi-Analyzer/"
-#property version "1.176"
-#property description "Multi-Analyzer MT5 1.0.0-home.25-preview.1. Independent B/A/S signals with cloud and zone context. No trading."
+#property version "1.177"
+#property description "Multi-Analyzer MT5 1.0.0-home.26-preview.1. Closed M3 B/A/S local popups and triangle markers. No trading."
 #property indicator_chart_window
 #property indicator_buffers 33
 #property indicator_plots 26
@@ -66,7 +66,7 @@ input bool InitialSessionProfile=true;
 input bool InitialEarlySignals=true;
 input bool InitialEarlyNotifications=true;
 input bool EarlySound=true;
-input int EarlyMinimumNoticeRank=2; // 0=C 1=B 2=A 3=S; all ranks remain in export
+input int EarlyMinimumNoticeRank=2; // 従来M1のみの通知ランク 0=C 1=B 2=A 3=S
 input int EarlyMinimumDisplayRank=1; // 0 includes C; default B keeps M5 charts readable
 input int EarlyHistoryBars=7200; // separate M1 history; existing P history stays unchanged
 input int EarlyDisplayCount=16;
@@ -82,7 +82,7 @@ input string InstanceName="default";
 input bool InitialEnvironment=false; // compact confirmed M5–D1 cloud and structure
 input bool InitialWeakZones=false;
 input bool InitialCountertrendEarly=false;
-input MAEarlyMode EarlyMode=MA_EARLY_CLASSIC; // 初動の表示足・通知足
+input MAEarlyMode EarlyMode=MA_EARLY_M3_KEEP; // 初動の表示足・通知足
 input bool CompactM1Cautions=false; // 併記時にM1の障害・反復を小点にする
 input bool ShowM3Structure=true; // M3モードで方向転換を併記（通知なし）
 input bool ShowM3Details=false; // M3の型を併記
@@ -91,6 +91,7 @@ input bool ShowM3Warnings=true; // 橙のM3 A! 反対帯内の方向警戒（通
 input bool NotifyM3Warnings=true; // 初動通知ON時にM3 A!を端末内で通知（S限定時を除く）
 input bool ShowM3Recovery=false; // 試験・M3反転候補を表示（ランクなし）
 input bool NotifyM3Recovery=false; // 試験・M3反転候補の端末内通知（初動通知ON、S限定時を除く）
+input int M3MinimumNoticeRank=1; // 確定M3の通知ランク 1=B以上 2=A以上 3=Sのみ
 double e20[],e50[],bm[],bu[],bl[];
 double r5[],r8[],r13[],r21[],r34[],r55[],r89[],r144[],exitBuy[],exitSell[],pBuy[],pSell[],turnBuy[],turnSell[];
 double cloud0a[],cloud0b[],cloud1a[],cloud1b[],cloud2a[],cloud2b[],cloud3a[],cloud3b[],cloud4a[],cloud4b[],cloud5a[],cloud5b[],cloud6a[],cloud6b[];
@@ -399,7 +400,7 @@ void Controls() {
   ObjectSetString(0,prefix+"pDisplay",OBJPROP_TOOLTIP,"元Pと初回描画処理時の足を接続。別サインではなく、未記録の過去時刻は推定しません。");
   ObjectSetString(0,prefix+"frameScope",OBJPROP_TOOLTIP,"OFF:表示足以上の帯 / ON:下位足も表示。判定・AI保存は不変。");
   ObjectSetString(0,prefix+"bandText",OBJPROP_TOOLTIP,"帯の説明文字だけを切替。矩形・解消履歴・ツールチップは保持。");
-  ObjectSetString(0,prefix+"earlyNotify",OBJPROP_TOOLTIP,EarlyMode!=MA_EARLY_CLASSIC?"全時間足で確定M3のみ端末内通知。M1の三角はM1画面専用。":"従来M1の端末内通知を切替。初動表示とは独立。");
+  ObjectSetString(0,prefix+"earlyNotify",OBJPROP_TOOLTIP,EarlyMode!=MA_EARLY_CLASSIC?"確定M3の"+MAEarlyGradeName(M3MinimumNoticeRank)+"以上をMT5内にポップアップ。M1は表示のみ。":"従来M1の端末内通知を切替。初動表示とは独立。");
  }
  ObjectSetString(0,prefix+"details",OBJPROP_TOOLTIP,"朝ゾーン・前日地図・初動状態・判定詳細をまとめて開閉。初期OFF。サインの計算とAI保存は継続。");
  ObjectSetString(0,prefix+"settings",OBJPROP_TOOLTIP,"BB・リボン・雲・上位足・帯の表示範囲・前日VP・初動通知・AI保存設定を開閉。");
@@ -985,7 +986,7 @@ void Refresh(const bool force=false) {
   ArrayResize(turnCandidate,0);
   homeLive=false;dayMapReady=false;morningReady=false;sessionProfile.available=false;
   dayMapReady=false;ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;retryHistory=true;
-  Panel("MT5 1.0.0-home.25-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
+  Panel("MT5 1.0.0-home.26-preview.1 | "+_Symbol+" | 業者セッションを取得できず新規判定を保留\n接続・休場とは区別。セッション不明のまま営業中と推定しません。");return;
  }
  bool live=TerminalInfoInteger(TERMINAL_CONNECTED) && SymbolInfoTick(_Symbol,tick) && ChartQuote(tick)>0 && TimeTradeServer()>=tick.time && TimeTradeServer()-tick.time<120;
  homeLive=live&&SessionOpen(TimeCurrent());
@@ -993,7 +994,7 @@ void Refresh(const bool force=false) {
   ArrayResize(turnCandidate,0);
   ObjectsDeleteAll(0,prefix+"zone");ObjectsDeleteAll(0,prefix+"retired.");retiredPainted=0;lastM15=0;
   retryHistory=true;
-  Panel("MT5 1.0.0-home.25-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
+  Panel("MT5 1.0.0-home.26-preview.1 | "+_Symbol+" | 休場・未接続・価格更新待ち\n新規判定停止。過去サインは確定履歴。EXITは反転エントリーではありません。"); return;
  }
  datetime m=iTime(_Symbol,PERIOD_M15,1),h=iTime(_Symbol,PERIOD_H1,1),q=iTime(_Symbol,PERIOD_H4,1);
  datetime x=iTime(_Symbol,(ENUM_TIMEFRAMES)_Period,1),minute=iTime(_Symbol,PERIOD_M1,1);
@@ -1078,7 +1079,7 @@ void Refresh(const bool force=false) {
  bandState+="\n解消帯 "+(!showBands||!showRetired?"OFF":IntegerToString(retiredPainted)+"件 / 各足直近最大"+IntegerToString(RetiredZonesPerFrame)+"件・点線は解消時刻まで");
  if(zoneDrawError!="") holds+=zoneDrawError+"\n";
  BandCaption(painted);PaintSignals();PaintProfile();PaintSessionProfile();RefreshEarly();PaintEarly(true);
- Panel("MT5 1.0.0-home.25-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
+ Panel("MT5 1.0.0-home.26-preview.1 | "+_Symbol+" | broker時刻 / 銘柄別独立版 "+ChartBasis()+"\n"+current+"\n"+response+"\n"+entry+"\n"+volume+"\n"+quote+"\n{LIVE_COST}\n"+bandState+"\nEXIT表示 "+IntegerToString(exitLabels)+"組 / 停滞中の集約 "+IntegerToString(exitGroups)+"組（点・保存は全件）\n"+holds+historyNotes+"ニュース自動判定なし / "+(ManualBlackout?"手動P停止中":"Pは研究条件・注文なし")+(ShowFrameDetails?"\n"+status:""));
  ChartRedraw();
 }
 void SetPlots() {
@@ -1172,7 +1173,7 @@ bool WriteAiSnapshot(const int file,const datetime expectedClose) {
  MqlTick quote;ZeroMemory(quote);bool quoted=SymbolInfoTick(_Symbol,quote);
  datetime exportCutoff=TimeTradeServer();
  datetime barCutoff=aiAutomaticWrite?exportCutoff:TimeCurrent();
- AiWrite(file,"{\"version\":\"1.0.0-home.25-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)exportCutoff)+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
+ AiWrite(file,"{\"version\":\"1.0.0-home.26-preview.1\",\"symbol\":\""+symbol+"\",\"clock\":\"BROKER_WALL_CLOCK_NOT_UTC\",\"exportedServerTime\":"+IntegerToString((long)exportCutoff)+",\"connected\":"+JBool((bool)TerminalInfoInteger(TERMINAL_CONNECTED))+",\"bid\":"+(quoted?JNumber(quote.bid):"null")+",\"ask\":"+(quoted?JNumber(quote.ask):"null")+",\"quoteTime\":"+(quoted?IntegerToString((long)quote.time):"null")+",\"assumedCostBps\":"+(PCostMode==MA_FIXED_BPS?JNumber(AssumedRoundTripCostBps):"null")+",\"volumeBasis\":\""+MAVolumeName(VolumeBasis)+"\",\"aggressorDelta\":null,\"cvd\":null,\"sessions\":[");
  for(int s=0;s<ArraySize(weeklySessions);s++) {
   if(s>0) AiWrite(file,",");
   AiWrite(file,"{\"weekday\":"+IntegerToString(weeklySessions[s].weekday)+",\"startSeconds\":"+IntegerToString(weeklySessions[s].start)+",\"stopSeconds\":"+IntegerToString(weeklySessions[s].stop)+"}");
@@ -1230,7 +1231,7 @@ int OnInit() {
  if(!MACoreSelfTest()||!MAFlowSelfTest()||!MAHistorySelfTest()||!MAMorningSelfTest()||!MAEarlySelfTest()||!MATurnSelfTest()) {Print("Multi-Analyzer core self-test failed");return INIT_FAILED;}
  if(_Point<=0 || _Digits<0 || _Digits>12) {Print("銘柄の価格仕様を取得できません");return INIT_FAILED;}
  if(EarlyMode!=MA_EARLY_CLASSIC&&EarlyMode!=MA_EARLY_M3_KEEP&&EarlyMode!=MA_EARLY_M3_ONLY&&EarlyMode!=MA_EARLY_DUAL) return INIT_PARAMETERS_INCORRECT;
- if(EarlyHistoryBars<1000||EarlyHistoryBars>14400||EarlyDisplayCount<1||EarlyDisplayCount>100||EarlyMinimumNoticeRank<0||EarlyMinimumNoticeRank>3||EarlyMinimumDisplayRank<0||EarlyMinimumDisplayRank>3) return INIT_PARAMETERS_INCORRECT;
+ if(EarlyHistoryBars<1000||EarlyHistoryBars>14400||EarlyDisplayCount<1||EarlyDisplayCount>100||EarlyMinimumNoticeRank<0||EarlyMinimumNoticeRank>3||M3MinimumNoticeRank<1||M3MinimumNoticeRank>3||EarlyMinimumDisplayRank<0||EarlyMinimumDisplayRank>3) return INIT_PARAMETERS_INCORRECT;
  if(HistoryBars<220 || HistoryBars>1500 || RetiredZonesPerFrame<0 || RetiredZonesPerFrame>10 || PDisplayTraceCount<1 || PDisplayTraceCount>40 || StringLen(InstanceName)>24||AssumedRoundTripCostBps<0||AssumedRoundTripCostBps>100||MinimumNetRR<=0) return INIT_PARAMETERS_INCORRECT;
  // One Multi-Analyzer per chart: remove only this chart family's stale display objects.
  ObjectsDeleteAll(0,"MAGold_"+IntegerToString(ChartID())+"_");
@@ -1271,7 +1272,7 @@ int OnInit() {
  color colors[]={clrCyan,clrDeepSkyBlue,clrDodgerBlue,clrRoyalBlue,clrMediumPurple,clrViolet,clrOrange,clrOrangeRed,clrGold,clrGold,clrLimeGreen,clrTomato,clrAqua,clrDeepPink};
  for(int i=0;i<19;i++) {PlotIndexSetDouble(i,PLOT_EMPTY_VALUE,EMPTY_VALUE);if(i>=5) {PlotIndexSetString(i,PLOT_LABEL,labels[i-5]);PlotIndexSetInteger(i,PLOT_LINE_COLOR,colors[i-5]);PlotIndexSetInteger(i,PLOT_LINE_WIDTH,i>=13?2:1);if(i>=13) PlotIndexSetInteger(i,PLOT_ARROW,i<=14?159:i==16||i==18?234:233);}}
  IndicatorSetInteger(INDICATOR_DIGITS,_Digits);
- IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.25-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
+ IndicatorSetString(INDICATOR_SHORTNAME,"Multi-Analyzer 1.0.0-home.26-preview.1 "+_Symbol+" "+(VolumeBasis==MA_TICK_ACTIVITY?"tick":"real/off")+" [独立B/A/S判定]");
  ApplyPalette();Controls();SetPlots();
  EventSetTimer(2);Refresh(true);return INIT_SUCCEEDED;
 }

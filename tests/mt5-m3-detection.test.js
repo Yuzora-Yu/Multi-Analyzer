@@ -50,9 +50,8 @@ function reversal(side){
 }
 
 test('M3 M5-band drive is a B at the actual close for either breakout, with original obstacle and boundary intact',()=>{
- const c=load();
  for(const side of [1,-1])for(const setup of [1,4]){
-  const f=market(side);
+  const c=load(),f=market(side);
   if(setup===4)Object.assign(f.bars[2],{open:f.p(-2),[f.back]:f.p(-3)});
   assert.deepEqual(run(c,f,closed-1).events,[]);
   const before=structuredClone(f.zones),a=run(c,f);
@@ -67,7 +66,8 @@ test('M3 M5-band drive is a B at the actual close for either breakout, with orig
   assert.equal(saved.rank,'B');assert.equal(saved.m5OverlapBreak,true);
   assert.equal(saved.obstacleSpaceR,0);assert.equal(saved.opposingZone,true);assert.equal(saved.nextObstacleATR,3);
   assert.deepEqual(f.zones,before);
-  c.dualClosed=closed;assert(!c.DualEligible(a.events,0,180,closed+1));
+  c.dualClosed=closed;assert(c.DualEligible(a.events,0,180,closed+1));
+  c.M3MinimumNoticeRank=2;assert(!c.DualEligible(a.events,0,180,closed+1));
   Object.assign(f.bars[11],{close:150,high:150,low:50});
   f.m5.push({...f.m5[0],closed:closed+120,alignment:-side});
   f.h1.push({...f.h1[0],closed:start+3600,[f.front]:f.p(1.25)});

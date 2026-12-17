@@ -109,6 +109,7 @@ class Handler(SimpleHTTPRequestHandler):
             '/reversal-context.js', '/reversal-chart.js', '/price-response.js',
             '/forecast.html', '/forecast.css', '/forecast.js', '/forecasts/gold/index.json',
             '/early-alert-core.js', '/early-alert-view.js', '/early-alert-controller.js',
+            '/early-m3-core.js', '/xm-ribbon.js', '/xm-zones.js', '/xm-signals.js', '/xm-chart.js',
             '/mt5.html', '/downloads/mt5-latest.json',
             '/downloads/mt5-home-latest.json', '/downloads/mt5-session-vwap-latest.json',
         })

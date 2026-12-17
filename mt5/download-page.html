@@ -46,7 +46,7 @@
   <section id="home" aria-labelledby="home-title">
     <p class="release">XM向け・最新配布</p>
     <h2 id="home-title">家用インジケーター <small>{{homeVersion}}</small></h2>
-    <p>確定した3分足の <strong>BULL / BEAR</strong> と方向転換を、1分足から月足まで表示できます。初期設定は従来の1分足です。</p>
+    <p>確定した3分足の <strong>BULL / BEAR</strong> と方向転換を、1分足から月足まで表示できます。初期設定ではM1とM3を併記し、確定M3のB以上でMT5にポップアップを出します。</p>
     <a class="download" href="downloads/{{homeFile}}" download>
       <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
       家用最新版をダウンロード
@@ -64,8 +64,8 @@
       <li>一覧で<strong>「初動の表示足・通知足」</strong>を開きます。</li>
       <li><span class="choice">「従来M1＋確定M3を表示・M3通知」</span>を選び、OKを押します。</li>
     </ol>
-    <p>1分足では左上が「M1＋M3」になり、従来の三角とM3の文字が並びます。ほかの足では「初動M3」となり、同じ確定M3のサインを表示します。</p>
-    <p class="muted">初期設定ではB以上を表示し、A以上で端末内通知の対象になります。青い「M3 転換」は表示専用です。</p>
+    <p>1分足では左上が「M1＋M3」になり、M1の小さな三角と、M3のひと回り大きな緑▲（BULL）・赤▼（BEAR）が並びます。M3の三角が指す横位置は3分足の確定時刻です。ほかの足では「初動M3」となり、同じ確定M3のサインを表示します。</p>
+    <p class="muted">「表示設定 → M3通知」でポップアップを切り替えます。<code>M3MinimumNoticeRank</code> は1でB以上（初期値）、2でA以上、3でSのみです。M3モードではM1と青い「M3 転換」は表示専用です。メールは送りません。</p>
     <p><strong>紫の「M3 反転候補」</strong> は、逆方向に動いたあと、強い確定足がEMA13と直近3本の高安を取り返した場面を示します。進行先の帯と利幅は未判定です。</p>
     <details><summary>試験機能の表示・通知をオンにする</summary>
       <p>上記のM3モードを選び、「パラメータの入力」の <code>ShowM3Recovery</code> で表示を、<code>NotifyM3Recovery</code> で端末内通知を有効にします。どちらも初期オフです。通知には「表示設定 → M3通知」もオンにします。S限定では鳴りません。</p>
@@ -121,7 +121,7 @@
     <li>現在の入力値を控えます。特に <code>HistoryBars</code>、出来高の基準、費用・RRの設定を引き継ぎます。チャートの背景・ローソク色・縮尺を変更する必要はありません。</li>
     <li>最新版ZIPを展開し、上の手順で版番号ごとのフォルダへ新しいex5を置き、ナビゲータを更新します。旧ファイルは保存したままで構いません。</li>
     <li>更新するチャートで <code>Ctrl＋I</code> を押し、旧版の <strong>MultiAnalyzerGoldHome</strong> または <strong>MultiAnalyzerGold</strong> を外します。</li>
-    <li>最新版フォルダのインジを同じチャートへ適用し、控えた入力値を設定します。新旧を重ねて装着しないでください。</li>
+    <li>最新版フォルダのインジを同じチャートへ適用し、控えた入力値を設定します。新旧を重ねて装着しないでください。旧版の通知ランクは従来M1専用になりました。M3の通知をA以上やSのみに絞っていた場合は、新しいM3専用ランクを指定してください。</li>
     <li>「情報 ON」で本体の版番号を確認します。複数チャートで使う場合は、更新したいチャートごとに装着を更新します。</li>
   </ol>
   <p>インジはチャート本体の背景色・ローソク色・縮尺・グリッドを上書きしません。白背景では濃い文字と淡い帯、暗い背景では暗背景用の配色に追従します。旧ZIP・タグ・変更履歴はGitHubに保持します。</p>

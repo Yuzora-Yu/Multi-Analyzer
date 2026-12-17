@@ -17,7 +17,7 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
  ShowM3Warnings:true,dualWarnings:[],M3WarningLabel:side=>side>0?'M3 BULL A!':'M3 BEAR A!',
  ShowM3Recovery:false,NotifyM3Recovery:false,dualRecoveries:[],
  dualWritable:true,earlyStoreOK:true,earlyLease:1,INVALID_HANDLE:-1,dualCloud:0,dualAlignment:0,earlyQuality:'M1 pending',dualQuality:'M3 pending',
- earlyReady:true,dualReady:true,dualClosed:360,earlyProcessed:360,EarlyMinimumNoticeRank:2,dualMain:[],dualMainFacts:[],dualM3:[],MADualCaution:()=>1,dualFastFacts:[],MADualLabel:x=>x===5?"押し戻りから再始動":"上位帯反転",earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
+ earlyReady:true,dualReady:true,dualClosed:360,earlyProcessed:360,EarlyMinimumNoticeRank:2,M3MinimumNoticeRank:1,dualMain:[],dualMainFacts:[],dualM3:[],MADualCaution:()=>1,dualFastFacts:[],MADualLabel:x=>x===5?"押し戻りから再始動":"上位帯反転",earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
  earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
  showEnvironment:false,showWeakZones:false,zonePathText:'',homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
  priceAlertOpen:false,priceAlertNote:'',priceAlertLevel:0,priceAlertKey:'manual-price',liveQuote:3609.71,quoteFresh:true,_Digits:2,
@@ -67,7 +67,7 @@ function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext
  const dualCore=fs.readFileSync(path.join(dir,'MAEarlyDualCore.mqh'),'utf8');
  vm.runInContext('function MADualNearVWAP(e,info){'+js(body(dualCore,'MADualNearVWAP'))+'}',c);
  vm.runInContext('function MALabelFits(left,top,w,h,width,height,minTop,boxes){'+js(body(visualCore,'MALabelFits'))+'}',c);
- for(const [name,args] of [['DualLevelText','s'],['DualStructureStatus',''],['DualStatusText',''],['DualCaptionAdd','list,closed,price,up,turn,text,tip,hold=false,warning=false,tag="",recovery=false'],['DualCaptionPrice','item,pixel,height,minTop,boxes'],['PaintDualCaptions','list,pixel,height'],['PaintDualTurns','pixel,list'],['DualTrackingText','index'],['DualMarkerText','e'],['DualMarkerTip','index'],['PaintDualMarkers',''],['PaintDualHolds','pixel,list'],['PaintDualWarnings','pixel,list'],['PaintDualRecoveries','pixel,list'],['DualCaptionText','e,info'],['DualNextText','e']]){
+ for(const [name,args] of [['DualLevelText','s'],['DualStructureStatus',''],['DualStatusText',''],['DualCaptionAdd','list,closed,price,up,turn,text,tip,hold=false,warning=false,tag="",recovery=false'],['DualCaptionPrice','item,pixel,height,minTop,boxes'],['PaintDualTriangle','item,boxes'],['PaintDualCaptions','list,pixel,height,boxes'],['PaintDualTurns','pixel,list'],['DualTrackingText','index'],['DualMarkerText','e'],['DualMarkerTip','index'],['PaintDualMarkers',''],['PaintDualHolds','pixel,list'],['PaintDualWarnings','pixel,list'],['PaintDualRecoveries','pixel,list'],['DualCaptionText','e,info'],['DualNextText','e']]){
   const code=js(body(early,name)).replace(/(?:MADualEvidence|MAM3Step|MAM3Hold|MAM3Warning|MAM3Recovery) /g,'let ').replace(/\(long\)/g,'').replace(/C'([^']*)'/g,'"$1"')
    .replace('MADualCaption item;','let item={};').replace('MADualCaption item=','let item=')
    .replace('MADualCaption list[];','let list=[];').replace('MALabelBox boxes[];','let boxes=[];')
@@ -257,7 +257,15 @@ test('M1 shows native M3 at the decision close with independent rank, space and 
   assert.equal(m.text,side>0?'M3 BULL B':'M3 BEAR B');assert.equal(m.time,360);
   assert.equal(m.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);assert((orig.price-m.price)*side>.5);
   assert.match(m.tooltip,/押し戻りから再始動.*2本 0.50 ATR/);assert.match(m.tooltip,/M3終値境界/);
-  assert.match(m.tooltip,/通知ランク未満/);assert.equal(c.calls.length,0);
+  const tri=c.objects.get('test_early.tri3.360');
+  assert.equal(tri.text,orig.text);assert.equal(tri.time,360);assert.equal(tri.tooltip,m.tooltip);
+  assert.equal(tri.OBJPROP_ANCHOR,side>0?c.ANCHOR_UPPER:c.ANCHOR_LOWER);
+  assert.equal(tri.OBJPROP_COLOR,side>0?'0,105,73':'171,36,56');
+  assert.equal(tri.OBJPROP_FONTSIZE,11);assert(tri.OBJPROP_FONTSIZE>orig.OBJPROP_FONTSIZE);
+  assert((orig.price-tri.price)*side>0);assert((tri.price-m.price)*side>0);
+  assert.match(m.tooltip,/通知対象ランク/);assert.equal(c.calls.length,0);
+  c.M3MinimumNoticeRank=2;c.PaintEarly(true);
+  assert.match(c.objects.get('test_early.tri3.360').tooltip,/通知ランク未満/);
   c.EarlyMode=3;c.Controls();c.PaintEarly(true);
   assert.equal(c.objects.get('test_early').text,'初動M3');assert(!c.objects.has('test_early.dot0'));
   assert.equal(c.objects.get('test_early.m3.360').text,m.text);
@@ -278,6 +286,7 @@ test('native M3 signals and turns keep their exact confirmation time on all 21 p
    c._Period=p;c.Controls();c.PaintEarly(true);
    const mark=c.objects.get('test_early.m3.360'),turn=c.objects.get('test_early.turn3.360');
    assert.equal(mark.text,side===1?'M3 BULL B':'M3 BEAR B');assert.equal(mark.time,360);
+   assert.equal(c.objects.get('test_early.tri3.360').time,360);
    assert.equal(turn.text,side===1?'M3 転換↑':'M3 転換↓');assert.equal(turn.time,360);
    assert.equal(mark.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);assert.equal(turn.OBJPROP_TIMEFRAMES,c.OBJ_ALL_PERIODS);
    const m1=p===1&&mode!==3;
@@ -302,6 +311,8 @@ test('long charts group only the same display bar, event kind and direction; ran
  c.labelBoxes=[{left:450,right:650,top:330,bottom:360}];
  const labels=()=>[...c.objects.keys()].filter(k=>k.includes('early.m3.')).sort();
  c.PaintEarly(true);
+ const triangles=()=>[...c.objects.keys()].filter(k=>k.includes('early.tri3.')).sort();
+ assert.deepEqual(triangles(),times.slice(0,-1).map(t=>'test_early.tri3.'+t));
  assert.deepEqual(labels(),[540,720,900].map(t=>'test_early.m3.'+t));
  assert.equal(c.objects.get('test_early.m3.540').text,'M3 BEAR B');
  const latest=c.objects.get('test_early.m3.720');
@@ -315,7 +326,7 @@ test('long charts group only the same display bar, event kind and direction; ran
  c.EarlyDisplayCount=16;c._Period=3;c.PaintEarly(true);
  assert.deepEqual(labels(),times.slice(0,-1).map(t=>'test_early.m3.'+t));assert.equal(c.objects.get('test_early.m3.180').text,'M3 BULL S');
  assert.equal(c.objects.get('test_early.m3.720').text,'M3 BULL B');
- c.showEarly=false;c.PaintEarly(true);assert.deepEqual(labels(),[]);assert(!c.objects.has('test_early.turn3.720'));
+ c.showEarly=false;c.PaintEarly(true);assert.deepEqual(triangles(),[]);assert.deepEqual(labels(),[]);assert(!c.objects.has('test_early.turn3.720'));
 });
 test('M3 overlay never requires an M1 marker or a live notice, never draws a forming bar, and clears on toggle',()=>{
  const c=m3Ui();c.earlyWaveLabels=[];c.earlyNotify=false;

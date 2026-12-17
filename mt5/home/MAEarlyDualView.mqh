@@ -94,14 +94,14 @@ bool DualWasReserved(const MAEarlyEvent &e) {
    StringFind(receipt,"\"rank\":\""+MAEarlyGradeName(e.grade)+"\",")>=0;
 }
 bool DualEligible(const MAEarlyEvent &events[],const int i,const int seconds,const datetime now) {
- if(seconds!=180||!dualReady||events[i].closed!=dualClosed||
-    !MAEarlyCanNotify(events[i],earlyBaseline,now,EarlyMinimumNoticeRank)) return false;
+ if(EarlyMode==MA_EARLY_CLASSIC||seconds!=180||!dualReady||events[i].closed!=dualClosed||
+    !MAEarlyCanNotify(events[i],earlyBaseline,now,M3MinimumNoticeRank)) return false;
  if(events[i].type==1) return true;
  if(!DualWasReserved(events[i])) return false;
  // Group only withdrawals of previously reserved M3 episodes.
  for(int k=i+1;k<ArraySize(events)&&events[k].closed==events[i].closed;k++)
   if(events[k].side==events[i].side&&(events[k].type==3||events[k].type==4)&&
-    events[k].grade>=EarlyMinimumNoticeRank&&DualWasReserved(events[k])) return false;
+    events[k].grade>=M3MinimumNoticeRank&&DualWasReserved(events[k])) return false;
  return true;
 }
 bool DualCommit(const string id,const string receipt) {
@@ -163,7 +163,7 @@ string M3WarningJson(const MAM3Warning &w) {
   ",\"obstacleSpaceR\":"+JNumber(w.spaceR)+",\"opposingZone\":true,\"confirmedStructure\":true,\"m5Aligned\":true,\"cloudContext\":true}";
 }
 bool M3WarningEligible(const MAM3Warning &w,const datetime now) {
- return EarlyMode!=MA_EARLY_CLASSIC&&earlyNotify&&NotifyM3Warnings&&EarlyMinimumNoticeRank<=2&&
+ return EarlyMode!=MA_EARLY_CLASSIC&&earlyNotify&&NotifyM3Warnings&&M3MinimumNoticeRank<=2&&
   dualReady&&w.closed==dualClosed&&earlyBaseline>0&&w.closed>earlyBaseline&&w.closed<=now&&now-w.closed<=90;
 }
 bool RecordM3Warnings(const datetime through,const datetime now,const MqlTick &t) {
@@ -221,7 +221,7 @@ bool M3RecoveryCovered(const MAM3Recovery &s) {
 bool RecordM3Recovery(const datetime through,const datetime now,const MqlTick &t) {
  int n=ArraySize(dualRecoveries);
  if(n==0||EarlyMode==MA_EARLY_CLASSIC||!dualReady||!NotifyM3Recovery||!earlyNotify||
-    EarlyMinimumNoticeRank>2||earlyBaseline<=0) return true;
+    M3MinimumNoticeRank>2||earlyBaseline<=0) return true;
  MAM3Recovery s=dualRecoveries[n-1];
  if(s.closed!=dualClosed||!MAObservationFreshAfter(s.closed,earlyBaseline,through,now)||now-s.closed>90) return true;
  string id=M3RecoveryID(s);
@@ -342,7 +342,7 @@ void ExportDual(const int file) {
  AiWrite(file,",\"mode\":\""+(EarlyMode==MA_EARLY_DUAL?"DUAL_FILTERED":EarlyMode==MA_EARLY_M3_ONLY?"M3_ONLY":"M3_KEEP_M1")+"\",\"dual\":{\"spec\":\"early-dual-v4\",\"displaySpec\":\""+(DualM1Markers()&&EarlyMode==MA_EARLY_M3_KEEP?"early-v2":"early-dual-v4")+
   "\",\"displayFrame\":\""+FrameName(_Period)+"\",\"markerSources\":"+(DualM1Markers()?"[\"M1\",\"M3\"]":"[\"M3\"]")+
   ",\"m3MarkerTime\":\"CONFIRMED_CLOSE\",\"noticeFrame\":\"M3\",\"reconstructedHistory\":true"+
-  ",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(EarlyMinimumNoticeRank)+
+  ",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(M3MinimumNoticeRank)+
   "\",\"minimumDisplayRank\":\""+MAEarlyGradeName(EarlyMinimumDisplayRank)+"\",\"m1Available\":"+JBool(earlyReady)+
   ",\"m3Available\":"+JBool(earlyReady&&dualReady)+",\"m3Quality\":\""+MAJsonEscape(dualQuality)+"\",\"m3CutoffServerTime\":"+IntegerToString((long)dualClosed)+
   ",\"m3Cloud\":"+(earlyReady&&dualReady?IntegerToString(dualCloud):"null")+",\"m3Alignment\":"+(earlyReady&&dualReady?IntegerToString(dualAlignment):"null")+
