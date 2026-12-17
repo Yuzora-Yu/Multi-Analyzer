@@ -678,6 +678,101 @@ test('M3 WATCH is opt-in, fresh, journalled once and suppressed when another sam
  const warning=prepare({dualWarnings:[{...s,vwap:100,previousVWAP:100,previousClose:99,setup:1,atrBefore:1,volumeRatio:1,spaceR:0}]});assert(warning.RecordM3Warnings(1,now,t));
  assert(warning.RecordM3Recovery(1,now,t));assert.equal(warning.alerts.length,2);
 });
+function focusJournal(side=1,options={},lines) {
+ const closed=start+11*180;
+ const s={closed,side,kind:side>0?1:2,price:100+side,reference:100+side*.5,extreme:100-side,atrBefore:.75};
+ return Object.assign(journal(lines),{_Symbol:'GOLD',earlyReady:true,earlyProcessed:closed,dualClosed:closed,
+  M3FocusOnly:true,dualFocus:[s],M3MinimumNoticeRank:3},options);
+}
+test('GOLD focus accepts only a fresh current observation with an available lease and records OFF or AGE without sending',()=>{
+ const t={bid:100,ask:100.1},closed=start+11*180;
+ for(const options of [{M3FocusOnly:false},{_Symbol:'GOLD#'},{_Symbol:'EURUSD'},{EarlyMode:0},{dualReady:false},
+  {dualClosed:closed+180},{earlyBaseline:closed},{earlyBaseline:0},{earlyLease:-1},{earlyStoreOK:false},{dualFocus:[]}]){
+  const c=focusJournal(1,options);
+  assert(c.RecordM3Focus(1,closed,t));assert.deepEqual(c.alerts,[]);assert.equal(c.lines.length,1);
+ }
+ const c=focusJournal();
+ assert(c.RecordM3Focus(1,closed-1,t));assert(c.RecordM3Focus(closed,closed,t));assert.equal(c.lines.length,1);
+ for(const [earlyNotify,age,reason] of [[false,0,'OFF'],[true,91,'AGE']]){
+  const x=focusJournal(1,{earlyNotify});assert(x.RecordM3Focus(1,closed+age,t));
+  const receipt=JSON.parse(x.dualReceipts[0]);assert.equal(receipt.suppression,reason);
+  assert(!receipt.notificationReserved);assert.deepEqual(x.alerts,[]);
+ }
+});
+test('focus can keep breakouts visible while reserving popups only for reversals of either direction',()=>{
+ for(const side of [1,-1])for(const kind of [1,2]){
+  const c=focusJournal(side,{M3FocusBreakoutPopup:false});
+  c.dualFocus[0].kind=kind;
+  assert(c.RecordM3Focus(1,c.dualClosed,{bid:99,ask:100}));
+  const r=JSON.parse(c.dualReceipts[0]);
+  assert.equal(r.suppression,kind===1?'NONE':'DISPLAY_ONLY');
+  assert.equal(r.notificationReserved,kind===1);
+  assert.equal(c.alerts.length,kind===1?2:0);
+  c.M3FocusBreakoutPopup=true;
+  assert(c.RecordM3Focus(1,c.dualClosed,{bid:99,ask:100}));
+  assert.equal(c.alerts.length,kind===1?2:0);
+ }
+});
+test('focus WATCH ignores regular rank, commits before popup and is deduplicated across history changes and restarts',()=>{
+ for(const side of [1,-1]){
+  const c=focusJournal(side),s=c.dualFocus[0],t={bid:100,ask:100.1},label=side>0?'BULL':'BEAR';
+  const observe=x=>x.RecordM3Focus(1,s.closed+90,t);
+  c.FileSeek=()=>false;assert(!observe(c));assert.deepEqual(c.alerts,[]);assert.equal(c.lines.length,1);
+  c.FileSeek=()=>true;assert(observe(c));assert(observe(c));
+  assert.equal(c.alerts.length,2);assert.equal(c.alerts[1],'sound');assert.equal(c.dualReceipts.length,1);
+  assert(c.alerts[0].includes('GOLD 確定M3 厳選 '+label+(side>0?' 反転候補':' 初動突破')));
+  assert(c.alerts[0].includes('発注・保有指示なし'));
+  const r=JSON.parse(c.dualReceipts[0]),e=r.event;
+  assert.equal(e.id,'m3-focus-v1:M3:'+s.closed+':'+side+':MOVE:WATCH');
+  assert.equal(e.side,label);assert.equal(e.rank,null);assert.equal(e.event,'WATCH');assert.equal(e.isEntry,false);
+  assert.equal(e.setup,side>0?'REVERSAL':'BREAKOUT');assert.equal(e.confirmedServerTime,s.closed);
+  assert.equal(r.observedServerTime,s.closed+90);assert.equal(r.bid,t.bid);assert.equal(r.ask,t.ask);
+  assert(r.notificationReserved);assert(!r.deliveryReceipt);
+  const restored=focusJournal(side,{},c.lines);assert(restored.restore());
+  restored.dualFocus[0].kind=3-s.kind;assert(observe(restored));assert.deepEqual(restored.alerts,[]);
+  assert.deepEqual(restored.dualReceipts.map(JSON.parse),[r]);
+  assert(!restored.DualWasReserved(run(fixture(180,12,side)).events[0]));
+ }
+});
+test('focus suppresses regular entries, warnings and recovery while preserving withdrawals of formerly reserved entries only',()=>{
+ for(const side of [-1,1]){
+  const f=fixture(180,20,side),t={bid:100,ask:100.1};
+  Object.assign(f.bars[11],{close:100-side,high:101,low:99});
+  const a=run(f),[e,end]=a.events;assert.equal(end.type,3);
+  const w=warningFixture(side).check(load()).warnings[0];
+  const c=focusJournal(side,{M3MinimumNoticeRank:1,NotifyM3Recovery:true,dualWarnings:[w],dualRecoveries:[{closed:e.closed,side}]});
+  assert(record(c,a,180,e.closed));assert(c.RecordM3Warnings(1,e.closed,t));assert(c.RecordM3Recovery(1,e.closed,t));
+  assert.deepEqual(c.alerts,[]);assert.deepEqual(c.dualReceipts.map(x=>JSON.parse(x).suppression),['FOCUS_ONLY','FOCUS_ONLY']);
+  assert(c.RecordM3Focus(1,e.closed,t));assert.equal(c.alerts.length,2);
+  c.dualClosed=end.closed;assert(!c.DualEligible(a.events,1,180,end.closed));
+  const existing=focusJournal(side,{M3FocusOnly:false,M3MinimumNoticeRank:1});
+  assert(record(existing,a,180,e.closed));assert.equal(existing.alerts.length,2);
+  existing.M3FocusOnly=true;existing.dualClosed=end.closed;
+  assert(existing.DualEligible(a.events,1,180,end.closed));
+  assert(existing.RecordDualLane(a.events,a.facts,180,e.closed,end.closed,t));
+  assert.equal(existing.alerts.length,4);assert.match(existing.alerts[2],/撤回/);
+ }
+});
+test('GOLD focus exports reconstructed events even when opted out, separately from real observations',()=>{
+ let text='';
+ const c=focusJournal(1,{M3FocusOnly:false,AiWrite:(_,s)=>text+=s,dualCloud:1,dualAlignment:1,dualQuality:'OK',
+  dualWritable:true,dualConflicts:0,dualFastThrough:1,dualMainThrough:1,dualFiltered:[],dualFastFacts:[],dualMainFacts:[],dualM3:[]});
+ const read=()=>{text='';c.ExportDual(1);return JSON.parse('{'+text.slice(1)+'}').dual;};
+ const saved=read(),focus=saved.m3Focus;
+ assert.equal(focus.spec,'m3-focus-v1');assert(focus.ready&&focus.reconstructedHistory);
+ assert(!focus.active&&!focus.notificationEnabled);assert.equal(focus.events.length,1);
+ assert.deepEqual(saved.observedReceipts,[]);assert.deepEqual(saved.m3Events,[]);
+ c.M3FocusOnly=true;assert(c.RecordM3Focus(1,c.dualClosed,{bid:100,ask:100.1}));
+ const active=read();assert(active.m3Focus.active&&active.m3Focus.notificationEnabled&&active.m3Focus.regularNewPopupsSuppressed);
+ assert.equal(active.m3MarkerSpec,'m3-focus-v1');assert(active.m3Focus.breakoutPopupEnabled);
+ assert(!active.m3Warnings.show&&!active.m3Warnings.notify&&!active.structure.showStructure);
+ c.M3FocusBreakoutPopup=false;assert(!read().m3Focus.breakoutPopupEnabled);
+ assert.deepEqual(active.observedReceipts[0].event,focus.events[0]);
+ c.earlyProcessed--;assert.deepEqual(read().m3Focus.events,[]);c.earlyProcessed++;
+ c.dualReady=false;assert(!read().m3Focus.ready);assert.deepEqual(read().m3Focus.events,[]);
+ assert.deepEqual(read().observedReceipts,active.observedReceipts);
+ c._Symbol='GOLD#';assert.equal(read().m3Focus,undefined);
+});
 test('busy writer backs off, restores all journals and restarts after the gap without retroactive M3 alerts',()=>{
  for(const mode of [0,1,2,3]){
   const c=journal(),calls=[];let available=false,time=1,tester=true,online=false;

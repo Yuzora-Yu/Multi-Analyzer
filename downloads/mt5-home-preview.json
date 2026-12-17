@@ -1,12 +1,12 @@
 {
-  "version": "1.0.0-home.26-preview.1",
+  "version": "1.0.0-home.27-preview.1",
   "baseVersion": "1.1.0-preview.15",
-  "mqlVersion": "1.177",
+  "mqlVersion": "1.178",
   "channel": "home-preview",
-  "file": "MultiAnalyzerGoldHome-1.0.0-home.26-preview.1.zip",
-  "bytes": 850830,
-  "sha256": "7936faf795b7c6e28875cf5770171491ba61a119ce3cb54f0137fb2461f3563f",
-  "compiledSha256": "a1b8e48b556c66289f778b96727d62512d19e527bebd6882e52b414fbbed62ed",
+  "file": "MultiAnalyzerGoldHome-1.0.0-home.27-preview.1.zip",
+  "bytes": 882505,
+  "sha256": "3cb103a57502493b371df067737e362cae30f7eb9b85f912d4b85e3a4e5ebd26",
+  "compiledSha256": "642d7c3067d4e4eda3d27aee56096f492b7dd93f01f8591dbaab512f4c311495",
   "compiler": {
     "errors": 0,
     "warnings": 0
@@ -22,5 +22,12 @@
   "recoveryDefaults": {
     "display": false,
     "notify": false
+  },
+  "focusSpec": "m3-focus-v1",
+  "focusDefaults": {
+    "enabled": false,
+    "symbol": "GOLD",
+    "experimental": true,
+    "includeBreakoutPopups": true
   }
 }

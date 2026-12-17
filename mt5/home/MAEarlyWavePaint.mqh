@@ -294,6 +294,41 @@ void PaintDualRecoveries(const double pixel,MADualCaption &list[]) {
 }
 // The time anchor is the M3 decision close. Never backpaint at its open.
 // Use the source candle's full range, outside the smaller M1 triangles.
+void PaintDualDecision(const int bar,const bool bull,const double atr,const double pixel,const string label,const string tip,const string tag,MADualCaption &list[],MALabelBox &boxes[]) {
+ double pad=MathMax(4*_Point,.20*atr)+pixel*(DualM1Markers()?18:4);
+ MADualCaption item;
+ item.closed=dualM3[bar].time+180;item.up=bull;item.tip=tip;
+ item.price=bull?dualM3[bar].low-pad:dualM3[bar].high+pad;
+ PaintDualTriangle(item,boxes);
+ double gap=pixel>0?23*pixel:pad;
+ double price=bull?item.price-gap:item.price+gap;
+ DualCaptionAdd(list,item.closed,price,bull,false,label,tip,false,false,tag);
+}
+// Validate both cutoffs and the actual source bar for the chart and its status.
+int DualFocusBar(const MAM3FocusEvent &f,int bar) {
+ if(f.closed<=0||f.closed>dualClosed||f.closed>earlyProcessed||
+    (f.kind!=1&&f.kind!=2)||(f.side!=1&&f.side!=-1)) return -1;
+ while(bar>=0&&dualM3[bar].time+180>f.closed) bar--;
+ return bar>=0&&dualM3[bar].time+180==f.closed?bar:-1;
+}
+void PaintDualFocus(const double pixel,MADualCaption &list[],MALabelBox &boxes[]) {
+ int bar=ArraySize(dualM3)-1,shown=0;
+ for(int i=ArraySize(dualFocus)-1;i>=0&&shown<EarlyDisplayCount;i--) {
+  MAM3FocusEvent f=dualFocus[i];
+  int source=DualFocusBar(f,bar);
+  if(source<0) continue;
+  bar=source;
+  bool up=f.side>0;
+  string kind=M3FocusLabel(f.kind);
+  string tip="M3厳選 "+kind+(up?"↑":"↓")+"（再構築・ランクなし）\n確定 "+TimeToString(f.closed,TIME_DATE|TIME_MINUTES)+
+   " broker / "+ChartBasis()+" "+DoubleToString(f.price,_Digits)+
+   "\n直前レンジ"+(up?"上端 ":"下端 ")+DoubleToString(f.reference,_Digits)+
+   " / 直近"+(up?"安値 ":"高値 ")+DoubleToString(f.extreme,_Digits)+
+   "\n観察用。売買や保有継続の指示ではありません。";
+  PaintDualDecision(bar,up,f.atrBefore,pixel,"M3 "+kind,tip,kind,list,boxes);
+  shown++;
+ }
+}
 void PaintDualMarkers() {
  if(!earlyReady||!dualReady) return;
  int bar=ArraySize(dualM3)-1,shown=0;
@@ -303,6 +338,11 @@ void PaintDualMarkers() {
  MADualCaption list[];
  MALabelBox boxes[];
  ArrayCopy(boxes,labelBoxes);
+ if(M3FocusActive()) {
+  PaintDualFocus(pixel,list,boxes);
+  PaintDualCaptions(list,pixel,height,boxes);
+  return;
+ }
  for(int i=ArraySize(dualMain)-1;i>=0&&shown<EarlyDisplayCount;i--) {
   MAEarlyEvent e=dualMain[i];
   if(e.type!=1||e.grade<EarlyMinimumDisplayRank||e.closed>dualClosed||e.closed>earlyProcessed||
@@ -310,15 +350,7 @@ void PaintDualMarkers() {
   while(bar>=0&&dualM3[bar].time>e.source) bar--;
   if(bar<0) break;
   if(dualM3[bar].time!=e.source) continue;
-  bool bull=e.side>0;
-  double pad=MathMax(4*_Point,.20*e.atrBefore)+pixel*(DualM1Markers()?18:4);
-  MADualCaption item;
-  item.closed=e.closed;item.up=bull;item.tip=DualMarkerTip(i);
-  item.price=bull?dualM3[bar].low-pad:dualM3[bar].high+pad;
-  PaintDualTriangle(item,boxes);
-  double gap=pixel>0?23*pixel:pad;
-  double price=bull?item.price-gap:item.price+gap;
-  DualCaptionAdd(list,e.closed,price,bull,false,DualCaptionText(e,dualMainFacts[i]),item.tip,false,false,DualContextTag(dualMainFacts[i]));
+  PaintDualDecision(bar,e.side>0,e.atrBefore,pixel,DualCaptionText(e,dualMainFacts[i]),DualMarkerTip(i),DualContextTag(dualMainFacts[i]),list,boxes);
   shown++;
  }
  PaintDualWarnings(pixel,list);
@@ -328,9 +360,20 @@ void PaintDualMarkers() {
  PaintDualCaptions(list,pixel,height,boxes);
 }
 string DualStatusText() {
- string text="確定M3 通知"+(earlyNotify?MAEarlyGradeName(M3MinimumNoticeRank)+"以上":"OFF");
+ bool focus=M3FocusActive();
+ string text=focus?"M3厳選 通知"+(earlyNotify?"ON":"OFF")+"（"+(M3FocusBreakoutPopup?"反転・突破":"反転のみ")+" / ランク不使用）":
+  "確定M3 通知"+(earlyNotify?MAEarlyGradeName(M3MinimumNoticeRank)+"以上":"OFF");
  if(!dualWritable||!earlyStoreOK) text+=" / 保存待ち・通知保留";
  if(!earlyReady||!dualReady) return text+" / "+(earlyReady?dualQuality:earlyQuality);
+ if(focus) {
+  for(int i=ArraySize(dualFocus)-1;i>=0;i--) {
+   MAM3FocusEvent f=dualFocus[i];
+   if(DualFocusBar(f,ArraySize(dualM3)-1)<0) continue;
+   return text+"\n直近 "+M3FocusLabel(f.kind)+(f.side>0?"↑ ":"↓ ")+TimeToString(f.closed,TIME_DATE|TIME_MINUTES)+
+    " broker "+DoubleToString(f.price,_Digits)+"（再構築）";
+  }
+  return text+" / 候補待ち";
+ }
  text+=" / "+TimeToString(dualClosed,TIME_MINUTES)+" broker 雲"+EnvironmentArrow(dualCloud)+" EMA13/21"+EnvironmentArrow(dualAlignment)+DualStructureStatus();
  string warningStatus="";
  if(showEarly&&ShowM3Warnings&&EarlyMinimumDisplayRank<=2) {
@@ -417,13 +460,19 @@ void PaintEarly(const bool force=false) {
  earlyDirty=false;
  ObjectsDeleteAll(0,prefix+"early.");
  ObjectsDeleteAll(0,prefix+"mark.early");
- string legend=EarlyMode==MA_EARLY_CLASSIC?"":"\n全時間足でM3の確定時刻に大きめの三角を表示。▲（緑）BULL / ▼（赤）BEAR。";
- if(EarlyMode!=MA_EARLY_CLASSIC&&PeriodSeconds()>180) legend+="\n×件数は同じ足・同方向。ランクは最新。";
- if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Structure) legend+="\n青のM3転換は方向のみ・通知なし。";
- if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Details) legend+="\n反 反転 / 抜 突破 / 押 押し戻り / 再 再始動 / V 当日VWAP近接";
- if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Holds) legend+="\n灰の保留は余地不足で見送った再始動。通知なし。";
- if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Warnings&&EarlyMinimumDisplayRank<=2) legend+="\n橙のA!はVWAPとスイングを突破した方向への警戒。通常Aとは別。";
- if(EarlyMode!=MA_EARLY_CLASSIC&&ShowM3Recovery&&showEarly) legend+="\n紫のM3反転候補は試験表示・ランクなし。先の帯と利幅は未判定。";
+ string legend="";
+ if(M3FocusActive()) {
+  legend="\nM3確定時の反転候補・初動突破のみ。緑▲ 上向き / 赤▼ 下向き。";
+  if(PeriodSeconds()>180) legend+="\n×件数は同じ足・同方向・同種の候補。";
+ } else if(EarlyMode!=MA_EARLY_CLASSIC) {
+  legend="\n全時間足でM3の確定時刻に大きめの三角を表示。▲（緑）BULL / ▼（赤）BEAR。";
+  if(PeriodSeconds()>180) legend+="\n×件数は同じ足・同方向。ランクは最新。";
+  if(ShowM3Structure) legend+="\n青のM3転換は方向のみ・通知なし。";
+  if(ShowM3Details) legend+="\n反 反転 / 抜 突破 / 押 押し戻り / 再 再始動 / V 当日VWAP近接";
+  if(ShowM3Holds) legend+="\n灰の保留は余地不足で見送った再始動。通知なし。";
+  if(ShowM3Warnings&&EarlyMinimumDisplayRank<=2) legend+="\n橙のA!はVWAPとスイングを突破した方向への警戒。通常Aとは別。";
+  if(ShowM3Recovery&&showEarly) legend+="\n紫のM3反転候補は試験表示・ランクなし。先の帯と利幅は未判定。";
+ }
  if(DualM1Markers()) legend+="\nM1 緑▲ BULL / 赤▼ BEAR。逆行初動 "+(showCountertrendEarly?"表示中":"B/Cを省略中")+
   "（判定時のM5確定雲と当日VWAPの両方が逆向きの場合）。"+
   (EarlyMode==MA_EARLY_M3_KEEP&&CompactM1Cautions?"\n小点は障害が近い、または同方向の反復。M1表示専用。":"");

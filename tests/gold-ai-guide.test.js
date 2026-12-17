@@ -39,6 +39,8 @@ test('the guide teaches independent top-down review and gives a two-stage respon
   assert.match(guide, /M5.*M3・M1.*時機/);
   assert.match(guide, /当日VWAP.*欠測/);
   assert.match(guide, /m3Available.*m3Events.*confirmedServerTime/);
+  assert.match(guide, /m3Focus.*active.*ready.*WATCH.*breakoutPopupEnabled/);
+  assert.match(guide, /M1の反発単独では失敗扱いにしない.*60分・120分.*逆行幅/);
   assert.match(guide, /後付けしない/);
   assert.match(guide, /最初の重要な壁.*SL幅/);
   assert.match(guide, /既存SLを広げない/);

@@ -69,6 +69,11 @@ class PublicAssetsTests(unittest.TestCase):
                 self.assertEqual(manifest['files']['MultiAnalyzerGoldHome.ex5'], home['compiledSha256'])
                 self.assertEqual(package.read('gold-ai-guide.txt').decode('utf-8'), (root / 'gold-ai-guide.txt').read_text(encoding='utf-8'))
                 self.assertIn('EARLY_M3_RECOVERY_SPEC.md', manifest['files'])
+                self.assertIn('EARLY_M3_FOCUS_SPEC.md', manifest['files'])
+                self.assertEqual(home['focusSpec'], 'm3-focus-v1')
+                self.assertFalse(home['focusDefaults']['enabled'])
+                for name in ['MAM3Focus.mqh', 'MAEarlyDualView.mqh', 'MAEarlyWavePaint.mqh', 'MultiAnalyzerGoldHome.mq5']:
+                    self.assertEqual(package.read(name).decode('utf-8'), (root / 'mt5' / 'home' / name).read_text(encoding='utf-8'))
             with urllib.request.urlopen(base + '/downloads/mt5-home-latest.json') as response:
                 self.assertEqual(json.load(response), home)
             with urllib.request.urlopen(base + '/downloads/mt5-session-vwap-latest.json') as response:

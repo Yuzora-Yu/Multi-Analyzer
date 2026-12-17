@@ -1,11 +1,13 @@
 #ifndef MA_EARLY_DUAL_VIEW
 #define MA_EARLY_DUAL_VIEW
+#include "MAM3Focus.mqh"
 // The old M1 lease still owns first EXIT and continuity. The dual journal
 // uses separate v4 receipts. Do not reuse reservations from earlier versions.
 MqlRates dualM3[];
 MAM3Step dualSteps[];
 MAM3Hold dualHolds[];
 MAM3Recovery dualRecoveries[];
+MAM3FocusEvent dualFocus[];
 MAEarlyEvent dualMain[],dualFiltered[];
 MADualEvidence dualFastFacts[],dualMainFacts[];
 string dualScope="",dualDay="",dualFile="",dualIDs[],dualReceipts[],dualKnown[],dualHashes[];
@@ -14,6 +16,12 @@ datetime dualFastThrough=0,dualMainThrough=0,dualClosed=0;
 bool dualWritable=false,dualReady=false;
 ulong dualRetryAt=0;
 string dualQuality="";
+bool M3FocusActive() {
+ return M3FocusOnly&&_Symbol=="GOLD"&&EarlyMode!=MA_EARLY_CLASSIC;
+}
+string M3FocusLabel(const int kind) {
+ return kind==1?"反転候補":"初動突破";
+}
 string DualPrefix(const int seconds) {return seconds==180?"dual-v4:M3:":"dual-v4:M1:";}
 string DualEventJson(const MAEarlyEvent &e,const MADualEvidence &info,const int seconds) {
  string extra=",\"spec\":\"early-dual-v4\",\"sourceFrame\":\""+(seconds==180?"M3":"M1")+
@@ -45,6 +53,7 @@ bool DualPrepareDay() {
  dualWritable=true;return true;
 }
 void InitDual() {
+ ArrayResize(dualFocus,0);
  ArrayResize(dualRecoveries,0);
  ArrayResize(dualWarnings,0);
  dualReady=false;dualWritable=false;dualDay="";dualRetryAt=0;
@@ -60,6 +69,7 @@ void RefreshDual(const MAFlowRow &rows[],const MAEarlyContext &c5[],const MAEarl
  MAFlowRow r3[];MAEarlyContext c3[];
  dualRetryAt=GetTickCount64()+10000;dualClosed=0;dualCloud=0;dualAlignment=0;
  dualReady=false;ArrayResize(dualSteps,0);ArrayResize(dualMain,0);ArrayResize(dualMainFacts,0);
+ ArrayResize(dualFocus,0);
  ArrayResize(dualRecoveries,0);
  if(EarlyRates(PERIOD_M3,EarlyHistoryBars/3+220,dualM3,dualQuality)) {
   int n=ArraySize(dualM3);
@@ -70,6 +80,7 @@ void RefreshDual(const MAFlowRow &rows[],const MAEarlyContext &c5[],const MAEarl
    if(ArraySize(c3)==n&&cutoff-c3[n-1].closed<180) {
     MAM3Structure(dualM3,r3,c3,cutoff,dualSteps);
     MAM3Recoveries(dualM3,r3,cutoff,dualRecoveries);
+    if(_Symbol=="GOLD") MAM3Focus(dualM3,r3,cutoff,dualFocus);
     dualReady=true;dualClosed=c3[n-1].closed;dualCloud=c3[n-1].cloud;dualAlignment=c3[n-1].alignment;
    } else dualQuality="確定M3の同期待ち";
   } else dualQuality="M3の履歴待ち";
@@ -96,7 +107,7 @@ bool DualWasReserved(const MAEarlyEvent &e) {
 bool DualEligible(const MAEarlyEvent &events[],const int i,const int seconds,const datetime now) {
  if(EarlyMode==MA_EARLY_CLASSIC||seconds!=180||!dualReady||events[i].closed!=dualClosed||
     !MAEarlyCanNotify(events[i],earlyBaseline,now,M3MinimumNoticeRank)) return false;
- if(events[i].type==1) return true;
+ if(events[i].type==1) return !M3FocusActive();
  if(!DualWasReserved(events[i])) return false;
  // Group only withdrawals of previously reserved M3 episodes.
  for(int k=i+1;k<ArraySize(events)&&events[k].closed==events[i].closed;k++)
@@ -128,7 +139,8 @@ bool RecordDualLane(const MAEarlyEvent &events[],const MADualEvidence &facts[],c
   string id=DualPrefix(seconds)+EarlyID(e);
   if(MAObservationFind(id,dualKnown)>=0) continue;
   bool reserved=earlyNotify&&DualEligible(events,i,seconds,now);
-  string suppression=seconds==60?(EarlyMode==MA_EARLY_DUAL?"DISPLAY_ONLY":"COMPARISON_ONLY"):!earlyNotify?"OFF":reserved?"NONE":"RANK_AGE_OR_EVENT";
+  string suppression=seconds==60?(EarlyMode==MA_EARLY_DUAL?"DISPLAY_ONLY":"COMPARISON_ONLY"):!earlyNotify?"OFF":
+   reserved?"NONE":e.type==1&&M3FocusActive()?"FOCUS_ONLY":"RANK_AGE_OR_EVENT";
   string receipt="{\"event\":"+DualEventJson(e,facts[i],seconds)+",\"observedServerTime\":"+IntegerToString((long)now)+
    ",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+
    ",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+suppression+"\"}";
@@ -163,7 +175,7 @@ string M3WarningJson(const MAM3Warning &w) {
   ",\"obstacleSpaceR\":"+JNumber(w.spaceR)+",\"opposingZone\":true,\"confirmedStructure\":true,\"m5Aligned\":true,\"cloudContext\":true}";
 }
 bool M3WarningEligible(const MAM3Warning &w,const datetime now) {
- return EarlyMode!=MA_EARLY_CLASSIC&&earlyNotify&&NotifyM3Warnings&&M3MinimumNoticeRank<=2&&
+ return EarlyMode!=MA_EARLY_CLASSIC&&!M3FocusActive()&&earlyNotify&&NotifyM3Warnings&&M3MinimumNoticeRank<=2&&
   dualReady&&w.closed==dualClosed&&earlyBaseline>0&&w.closed>earlyBaseline&&w.closed<=now&&now-w.closed<=90;
 }
 bool RecordM3Warnings(const datetime through,const datetime now,const MqlTick &t) {
@@ -173,7 +185,7 @@ bool RecordM3Warnings(const datetime through,const datetime now,const MqlTick &t
  string id=M3WarningID(w);
  if(MAObservationFind(id,dualKnown)>=0) return true;
  bool reserved=M3WarningEligible(w,now);
- string suppression=!earlyNotify||!NotifyM3Warnings?"OFF":reserved?"NONE":"RANK_OR_AGE";
+ string suppression=!earlyNotify||!NotifyM3Warnings?"OFF":reserved?"NONE":M3FocusActive()?"FOCUS_ONLY":"RANK_OR_AGE";
  string receipt="{\"event\":"+M3WarningJson(w)+",\"observedServerTime\":"+IntegerToString((long)now)+
   ",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+
   ",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+suppression+"\"}";
@@ -186,8 +198,8 @@ bool RecordM3Warnings(const datetime through,const datetime now,const MqlTick &t
  return true;
 }
 void ExportM3Warnings(const int file) {
- AiWrite(file,",\"m3Warnings\":{\"spec\":\"m3-warning-v1\",\"reconstructedHistory\":true,\"show\":"+JBool(ShowM3Warnings)+
-  ",\"notify\":"+JBool(NotifyM3Warnings)+",\"events\":[");
+ AiWrite(file,",\"m3Warnings\":{\"spec\":\"m3-warning-v1\",\"reconstructedHistory\":true,\"show\":"+JBool(ShowM3Warnings&&!M3FocusActive())+
+  ",\"notify\":"+JBool(NotifyM3Warnings&&!M3FocusActive())+",\"events\":[");
  bool first=true;
  if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualWarnings);i++) {
   MAM3Warning w=dualWarnings[i];if(w.closed>dualClosed||w.closed>earlyProcessed) continue;
@@ -220,7 +232,7 @@ bool M3RecoveryCovered(const MAM3Recovery &s) {
 }
 bool RecordM3Recovery(const datetime through,const datetime now,const MqlTick &t) {
  int n=ArraySize(dualRecoveries);
- if(n==0||EarlyMode==MA_EARLY_CLASSIC||!dualReady||!NotifyM3Recovery||!earlyNotify||
+ if(n==0||EarlyMode==MA_EARLY_CLASSIC||M3FocusActive()||!dualReady||!NotifyM3Recovery||!earlyNotify||
     M3MinimumNoticeRank>2||earlyBaseline<=0) return true;
  MAM3Recovery s=dualRecoveries[n-1];
  if(s.closed!=dualClosed||!MAObservationFreshAfter(s.closed,earlyBaseline,through,now)||now-s.closed>90) return true;
@@ -236,13 +248,60 @@ bool RecordM3Recovery(const datetime through,const datetime now,const MqlTick &t
  return true;
 }
 void ExportM3Recoveries(const int file) {
- AiWrite(file,",\"m3Recoveries\":{\"spec\":\"m3-recovery-v1\",\"reconstructedHistory\":true,\"show\":"+JBool(ShowM3Recovery)+
-  ",\"notify\":"+JBool(NotifyM3Recovery)+",\"events\":[");
+ AiWrite(file,",\"m3Recoveries\":{\"spec\":\"m3-recovery-v1\",\"reconstructedHistory\":true,\"show\":"+JBool(ShowM3Recovery&&!M3FocusActive())+
+  ",\"notify\":"+JBool(NotifyM3Recovery&&!M3FocusActive())+",\"events\":[");
  bool first=true;
  if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualRecoveries);i++) {
   MAM3Recovery s=dualRecoveries[i];if(s.closed>dualClosed||s.closed>earlyProcessed) continue;
   if(!first) AiWrite(file,",");first=false;
   AiWrite(file,M3RecoveryJson(s));
+ }
+ AiWrite(file,"]}");
+}
+// An independent observation, never a ranked entry or an open episode.
+// One receipt per close and side, even if a history correction changes kind.
+string M3FocusID(const MAM3FocusEvent &s) {
+ return "m3-focus-v1:M3:"+IntegerToString((long)s.closed)+":"+IntegerToString(s.side)+":MOVE:WATCH";
+}
+string M3FocusJson(const MAM3FocusEvent &s) {
+ return "{\"id\":\""+M3FocusID(s)+"\",\"spec\":\"m3-focus-v1\",\"event\":\"WATCH\",\"sourceFrame\":\"M3\",\"sourceSeconds\":180"+
+  ",\"isEntry\":false,\"rank\":null,\"side\":\""+(s.side>0?"BULL":"BEAR")+"\",\"kind\":"+IntegerToString(s.kind)+
+  ",\"setup\":\""+(s.kind==1?"REVERSAL":"BREAKOUT")+"\",\"confirmedServerTime\":"+IntegerToString((long)s.closed)+
+  ",\"price\":"+JNumber(s.price)+",\"reference\":"+JNumber(s.reference)+",\"extreme\":"+JNumber(s.extreme)+",\"atrBefore\":"+JNumber(s.atrBefore)+"}";
+}
+bool RecordM3Focus(const datetime through,const datetime now,const MqlTick &t) {
+ if(!M3FocusActive()||!dualReady||earlyBaseline<=0||earlyLease==INVALID_HANDLE||!earlyStoreOK) return true;
+ int n=ArraySize(dualFocus);if(n==0) return true;
+ MAM3FocusEvent s=dualFocus[n-1];
+ if(s.closed!=dualClosed||!MAObservationFreshAfter(s.closed,earlyBaseline,through,now)) return true;
+ string id=M3FocusID(s);
+ if(MAObservationFind(id,dualKnown)>=0) return true;
+ bool popup=s.kind==1||(s.kind==2&&M3FocusBreakoutPopup);
+ bool reserved=earlyNotify&&popup&&now-s.closed<=90;
+ string suppression=!earlyNotify?"OFF":!popup?"DISPLAY_ONLY":reserved?"NONE":"AGE";
+ string receipt="{\"event\":"+M3FocusJson(s)+",\"observedServerTime\":"+IntegerToString((long)now)+
+  ",\"observedUTC\":"+IntegerToString((long)TimeGMT())+",\"bid\":"+JNumber(t.bid)+",\"ask\":"+JNumber(t.ask)+
+  ",\"notificationReserved\":"+JBool(reserved)+",\"deliveryReceipt\":false,\"suppression\":\""+suppression+"\"}";
+ if(!DualCommit(id,receipt)) return false;
+ if(reserved) {
+  Alert(_Symbol," 確定M3 厳選 ",(s.side>0?"BULL ":"BEAR "),M3FocusLabel(s.kind),"（試験） | ",TimeToString(s.closed,TIME_DATE|TIME_MINUTES),
+   " broker | 終値 ",DoubleToString(s.price,_Digits)," | 発注・保有指示なし");
+  if(EarlySound) PlaySound("alert.wav");
+ }
+ return true;
+}
+void ExportM3Focus(const int file) {
+ if(_Symbol!="GOLD"||EarlyMode==MA_EARLY_CLASSIC) return;
+ bool active=M3FocusActive(),ready=earlyReady&&dualReady;
+ AiWrite(file,",\"m3Focus\":{\"spec\":\"m3-focus-v1\",\"sourceFrame\":\"M3\",\"reconstructedHistory\":true"+
+  ",\"active\":"+JBool(active)+",\"ready\":"+JBool(ready)+",\"notificationEnabled\":"+JBool(active&&earlyNotify)+
+  ",\"breakoutPopupEnabled\":"+JBool(active&&earlyNotify&&M3FocusBreakoutPopup)+
+  ",\"regularNewPopupsSuppressed\":"+JBool(active)+",\"receiptSource\":\"earlyAlerts.dual.observedReceipts\",\"events\":[");
+ bool first=true;
+ if(ready) for(int i=0;i<ArraySize(dualFocus);i++) {
+  MAM3FocusEvent s=dualFocus[i];if(s.closed>dualClosed||s.closed>earlyProcessed) continue;
+  if(!first) AiWrite(file,",");first=false;
+  AiWrite(file,M3FocusJson(s));
  }
  AiWrite(file,"]}");
 }
@@ -256,6 +315,7 @@ void RecordDual() {
  if(!RecordDualLane(dualMain,dualMainFacts,180,dualMainThrough,now,t)) {dualWritable=false;return;}
  if(!RecordM3Warnings(dualMainThrough,now,t)) {dualWritable=false;return;}
  if(!RecordM3Recovery(dualMainThrough,now,t)) {dualWritable=false;return;}
+ if(!RecordM3Focus(dualMainThrough,now,t)) {dualWritable=false;return;}
  if(dualClosed>dualMainThrough) dualMainThrough=dualClosed;
 }
 void ExportDualLane(const int file,const MAEarlyEvent &events[],const MADualEvidence &facts[],const int seconds) {
@@ -287,7 +347,7 @@ void ExportDualStructure(const int file) {
  int n=ArraySize(dualSteps);
  bool ready=earlyReady&&dualReady&&n>0&&dualSteps[n-1].closed==dualClosed&&dualSteps[n-1].side!=0;
  AiWrite(file,",\"structure\":{\"spec\":\"m3-structure-v1\",\"sourceFrame\":\"M3\",\"reconstructedHistory\":true,\"notificationEnabled\":false"+
-   ",\"showStructure\":"+JBool(ShowM3Structure)+",\"latest\":"+(ready?DualStepJson(dualSteps[n-1]):"null")+",\"changes\":[");
+   ",\"showStructure\":"+JBool(ShowM3Structure&&!M3FocusActive())+",\"latest\":"+(ready?DualStepJson(dualSteps[n-1]):"null")+",\"changes\":[");
  bool first=true;
  for(int i=0;i<n;i++) {
   if(dualSteps[i].change==0) continue;
@@ -309,7 +369,7 @@ int DualNextIndex(const MAEarlyEvent &e) {
 }
 void ExportDualContext(const int file) {
  AiWrite(file,",\"m3Context\":{\"spec\":\"m3-context-v1\",\"reconstructedHistory\":true,\"notificationEnabled\":false"+
-  ",\"showDetails\":"+JBool(ShowM3Details)+",\"showHolds\":"+JBool(ShowM3Holds)+",\"reviews\":[");
+  ",\"showDetails\":"+JBool(ShowM3Details&&!M3FocusActive())+",\"showHolds\":"+JBool(ShowM3Holds&&!M3FocusActive())+",\"reviews\":[");
  bool first=true;
  if(earlyReady&&dualReady) for(int i=0;i<ArraySize(dualMain);i++) {
   MAEarlyEvent e=dualMain[i];if(e.type!=1||e.closed>dualClosed||e.closed>earlyProcessed) continue;
@@ -342,6 +402,7 @@ void ExportDual(const int file) {
  AiWrite(file,",\"mode\":\""+(EarlyMode==MA_EARLY_DUAL?"DUAL_FILTERED":EarlyMode==MA_EARLY_M3_ONLY?"M3_ONLY":"M3_KEEP_M1")+"\",\"dual\":{\"spec\":\"early-dual-v4\",\"displaySpec\":\""+(DualM1Markers()&&EarlyMode==MA_EARLY_M3_KEEP?"early-v2":"early-dual-v4")+
   "\",\"displayFrame\":\""+FrameName(_Period)+"\",\"markerSources\":"+(DualM1Markers()?"[\"M1\",\"M3\"]":"[\"M3\"]")+
   ",\"m3MarkerTime\":\"CONFIRMED_CLOSE\",\"noticeFrame\":\"M3\",\"reconstructedHistory\":true"+
+  ",\"m3MarkerSpec\":\""+(M3FocusActive()?"m3-focus-v1":"early-dual-v4")+"\""+
   ",\"notificationEnabled\":"+JBool(earlyNotify)+",\"minimumNoticeRank\":\""+MAEarlyGradeName(M3MinimumNoticeRank)+
   "\",\"minimumDisplayRank\":\""+MAEarlyGradeName(EarlyMinimumDisplayRank)+"\",\"m1Available\":"+JBool(earlyReady)+
   ",\"m3Available\":"+JBool(earlyReady&&dualReady)+",\"m3Quality\":\""+MAJsonEscape(dualQuality)+"\",\"m3CutoffServerTime\":"+IntegerToString((long)dualClosed)+
@@ -351,6 +412,7 @@ void ExportDual(const int file) {
   ",\"m1ObservationThrough\":"+IntegerToString((long)dualFastThrough)+",\"m3ObservationThrough\":"+IntegerToString((long)dualMainThrough)+",\"m1Events\":");
  ExportDualLane(file,dualFiltered,dualFastFacts,60);ExportDualCautions(file);ExportDualStructure(file);ExportDualContext(file);ExportM3Warnings(file);
  ExportM3Recoveries(file);
+ ExportM3Focus(file);
  AiWrite(file,",\"m3Events\":");ExportDualLane(file,dualMain,dualMainFacts,180);
  AiWrite(file,",\"observedReceipts\":[");
  for(int i=0;i<ArraySize(dualReceipts);i++) {if(i>0) AiWrite(file,",");AiWrite(file,dualReceipts[i]);}

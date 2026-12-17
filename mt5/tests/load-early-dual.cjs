@@ -17,8 +17,8 @@ function bind(c,name,names) {
    .replace(/MAM3Step state;/g,'let state={};')
    .replace('out[i]=state;','out[i]={...state};')
    .replace(/MAEarlyEvent bull,bear;/g,'let bull={},bear={};')
-   .replace(/\b(?:MADualEvidence|MAEarlyEvent|MAM3Hold|MAM3Warning|MAM3Recovery|MqlTick) (\w+);/g,'let $1={};')
-   .replace(/\b(?:const\s+)?(?:MAEarlyEvent|MAM3Hold|MAM3Warning|MAM3Recovery) (\w+)=([^;]+);/g,'let $1={...($2)};')
+   .replace(/\b(?:MADualEvidence|MAEarlyEvent|MAM3Hold|MAM3Warning|MAM3Recovery|MAM3FocusEvent|MqlTick) (\w+);/g,'let $1={};')
+   .replace(/\b(?:const\s+)?(?:MAEarlyEvent|MAM3Hold|MAM3Warning|MAM3Recovery|MAM3FocusEvent) (\w+)=([^;]+);/g,'let $1={...($2)};')
    .replace('dualWarnings[w]=warning;', 'dualWarnings[w]={...warning};')
    .replace('e=classic[next++];','e={...classic[next++]};')
    // Test-only tap, before the obstacle gate. Pass values, never a mutable event.
@@ -47,12 +47,14 @@ function load() {
   earlyBaseline:1,earlyLease:1,INVALID_HANDLE:-1,earlyStoreOK:true,dualReady:true,dualIDs:[],dualReceipts:[],dualKnown:[],dualHashes:[],
   ShowM3Details:false,ShowM3Holds:false,dualHolds:[],earlyProcessed:0,
   ShowM3Warnings:true,NotifyM3Warnings:true,dualWarnings:[],
-  ShowM3Recovery:false,NotifyM3Recovery:false,dualRecoveries:[],dualMain:[],
+  ShowM3Recovery:false,NotifyM3Recovery:false,dualRecoveries:[],dualMain:[],M3FocusOnly:false,M3FocusBreakoutPopup:true,dualFocus:[],
   _Symbol:'TEST',_Period:1,PERIOD_M1:1,FrameName:p=>({1:'M1',3:'M3',5:'M5',16385:'H1',49153:'MN1'})[p],
   EarlySound:true,TimeGMT:()=>1000,MAJsonEscape:s=>s
  });
  bind(c,'MAEarlyCore',['MAEarlyAppend','MAEarlyZoneKnown','MAEarlyObstacle','MAEarlyGradeName','MAEarlyTypeName','MAEarlyReasonName']);
  bind(c,'MAM3Structure',['MAM3Structure']);
+ bind(c,'MAM3Focus',['MAM3Focus']);
+ bind(c,'MAEarlyDualView',['M3FocusActive','M3FocusLabel','M3FocusID','M3FocusJson','RecordM3Focus','ExportM3Focus']);
  bind(c,'MAEarlyDualCore',['MAM3Recoveries']);
  bind(c,'MAEarlyDualView',['M3RecoveryID','M3RecoveryJson','M3RecoveryCovered','RecordM3Recovery','ExportM3Recoveries']);
  bind(c,'MAEarlyDualCore',['MADualNearVWAP','MADualHoldOK','MADualM3Quality','MADualDriveATR','MAM3WarningOK']);
