@@ -6,7 +6,7 @@ const core=require('../../early-alert-core.js'),view=require('../../early-alert-
 const ranks='CBAS';
 const avg=a=>a.length?+(a.reduce((x,y)=>x+y,0)/a.length).toFixed(4):null;
 const count=a=>({n:a.length,positive:a.filter(x=>x>0).length,negative:a.filter(x=>x<0).length,zero:a.filter(x=>x===0).length,mean:avg(a)});
-function compare(data) {
+function compare(data,variant='v5') {
  const src=data.earlyAlerts;
  if(data.symbol!=='GOLD'||data.chartPriceBasis!=='BID'||!src?.available||!(data.point>0)||!data.volumeBasis?.includes('tick'))throw Error('Expected a tick-based GOLD Bid export with available early history');
  const receipts=src.observedReceipts.filter(r=>r.observedServerTime>0&&r.observedUTC>0);
@@ -23,7 +23,7 @@ function compare(data) {
   const days=Math.floor(b.time/86400),s=data.sessions.filter(x=>x.weekday===(days+4)%7);
   return b.time%86400<=(s.length?Math.min(...s.map(x=>x.startSeconds)):0);
  });
- const {classic,fast,main,f1,f3,vwap,withoutPair,previousM3,steps}=replay({m1,m3,m5,h1,m15,h4,point:data.point,starts},true,null,'v3');
+ const {classic,fast,main,f1,f3,vwap,withoutPair,previousM3,steps}=replay({m1,m3,m5,h1,m15,h4,point:data.point,starts},true,null,variant);
  const start=Math.max(m1[151].time+60,m3[151].time+180),bars=new Map(m1.map((b,i)=>[b.time+60,i]));
  const byId=new Map(src.events.map(e=>[e.id,e]));
  const matched=classic.filter(e=>{
@@ -73,7 +73,7 @@ function compare(data) {
   const events=a=>a.filter(e=>jst(e.closed).startsWith(d));
   return [d,...[old,filtered,three].map(a=>{const x=stats(events(a));return [x.signals,x.repeats,x.positive,x.negative,x.mean];})];
  });
- const setup=(events,facts)=>[1,2,3,4,5].map(s=>events.filter((e,i)=>e.type===1&&e.grade>=1&&e.closed>=start&&before(e.closed)&&facts[i].setup===s).length);
+ const setup=(events,facts)=>(variant==='v5'?[1,2,3,4,5,6]:[1,2,3,4,5]).map(s=>events.filter((e,i)=>e.type===1&&e.grade>=1&&e.closed>=start&&before(e.closed)&&facts[i].setup===s).length);
  const separate=t=>jst(t).startsWith(day)&&(jst(t)<=day+' 10:24'||jst(t)>=day+' 11:30');
  function effect(window,prior=withoutPair,current=previousM3,minimum=1) {
   const baseline=sig(prior,window,minimum),updated=sig(current,window,minimum);
@@ -81,6 +81,7 @@ function compare(data) {
   return {original:stats(baseline),updated:stats(updated),added:diff(updated,baseline),removed:diff(baseline,updated)};
  }
  return {
+  variant,syntheticM3:true,sourceM1:src.spec,replayM1:variant==='v5'?'early-v3':'early-v2',
   m3Pair:{earlier:effect(before),example:effect(known),separate:effect(separate)},
   m3Structure:['earlier','reference','example','separate'].map((name,i)=>{
    const window=[t=>jst(t).slice(0,10)<'2026-12-14',t=>jst(t).startsWith('2026-12-14'),known,separate][i];
@@ -101,6 +102,8 @@ if(require.main===module){
  let data;
  try {data=JSON.parse(readFileSync(process.argv[2],'utf8').replace(/^\uFEFF/,''));}
  catch {throw Error('Cannot read the supplied local export');}
- const report=compare(data);for(const [k,v] of Object.entries(report))console.log(k,JSON.stringify(v));
+ // --variant=v3 reproduces the original Dec 15 comparison.
+ const variant=process.argv.find(x=>x.startsWith('--variant='))?.slice(10)??'v5';
+ const report=compare(data,variant);for(const [k,v] of Object.entries(report))console.log(k,JSON.stringify(v));
 }
 module.exports={compare};

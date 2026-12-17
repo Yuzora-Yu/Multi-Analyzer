@@ -2,8 +2,9 @@
 #define MA_EARLY_DUAL_CORE
 #include "MAEarlyCore.mqh"
 #include "MAM3Structure.mqh"
+#include "MAM3Watch.mqh"
 
-// MT5-only. Keep the shared early-v2 source and the frozen flow untouched.
+// early-dual-v5. Native core, also compiled into the browser preview.
 enum MAEarlyMode {
  MA_EARLY_CLASSIC=0, // 従来 M1表示・M1通知
  MA_EARLY_M3_KEEP=1, // 従来M1＋確定M3を表示・M3通知
@@ -15,21 +16,38 @@ enum MAEarlyMode {
 int MADualCaution(const MAEarlyEvent &events[],const int index) {
  MAEarlyEvent e=events[index];
  if(e.grade>=2||e.type!=1) return 0;
- if(e.opposingZone||(e.spaceR>=0&&e.spaceR<.75)) return 1;
  for(int k=index-1;k>=0&&e.closed-events[k].closed<720;k--) {
   MAEarlyEvent prev=events[k];if(prev.type!=1||prev.side!=e.side||prev.grade<1) continue;
   if(e.zoneSeconds>=300&&(e.zoneSeconds!=prev.zoneSeconds||e.zoneFormed!=prev.zoneFormed)) return 0;
-  if(e.spaceR>=.75&&(prev.spaceR<.75||prev.opposingZone)) return 0;
   return e.side*(e.price-prev.price)<e.atrBefore?2:0;
  }
  return 0;
 }
 struct MADualEvidence {
  datetime m3Closed;
- int cloud3,setup;
+ int cloud3,setup,reconsider;
  double vwap,pairMoveATR,nextObstacleATR;
- bool breakoutPriority,counterReaction,drive;
+ bool breakoutPriority,counterReaction,drive,insideBand,running;
 };
+// Attach context to the original episode only. This pass cannot create, rank,
+// cancel or postpone a signal. Ending records use the original decision time.
+void MADualReconsider(const MAEarlyEvent &events[],MADualEvidence &facts[],const MAM3Watch &watches[]) {
+ if(ArraySize(events)!=ArraySize(facts)) return;
+ for(int i=0;i<ArraySize(events);i++) {
+  facts[i].reconsider=0;
+  if(facts[i].running) continue;
+  if(facts[i].setup==6) {facts[i].reconsider=events[i].side;continue;}
+  if(facts[i].setup!=1) continue;
+  datetime prior=events[i].episode-180;
+  int a=0,b=ArraySize(watches);
+  while(a<b) {
+   int mid=(int)MathFloor((a+b)*.5);
+   if(watches[mid].closed<prior) a=mid+1;else b=mid;
+  }
+  if(a<ArraySize(watches)&&watches[a].closed==prior&&watches[a].kind==2)
+   facts[i].reconsider=events[i].side;
+ }
+}
 // A missed retest is context, never an MAEarlyEvent. It has no grade,
 // episode, notification, pending lifetime or influence on a later decision.
 struct MAM3Hold {
@@ -104,10 +122,10 @@ bool MADualHoldOK(const MAEarlyEvent &e,const MAM3Step &s,const datetime lastSig
   (lastSignal==0||e.closed-lastSignal>=720)&&(lastHold==0||e.closed-lastHold>=720);
 }
 string MADualSetup(const int setup) {
- return setup==5?"M3_PULLBACK_HOLD":setup==1?"RANGE_BREAK":setup==2?"PARENT_REVERSAL":setup==3?"PULLBACK":"DISPLACEMENT";
+ return setup==6?"PRICE_REVERSAL":setup==5?"M3_PULLBACK_HOLD":setup==1?"RANGE_BREAK":setup==2?"PARENT_REVERSAL":setup==3?"PULLBACK":"DISPLACEMENT";
 }
 string MADualLabel(const int setup) {
- return setup==5?"押し戻りから再始動":setup==1?"停滞突破":setup==2?"上位帯反転":setup==3?"押し戻り":"変位突破";
+ return setup==6?"反転・高安奪回":setup==5?"押し戻りから再始動":setup==1?"レンジ突破":setup==2?"上位帯反転":setup==3?"押し戻り":"構造突破";
 }
 // Both lanes use the same broker-day M1 VWAP, through the decision close only.
 void MADualVwap(const MqlRates &m1[],const bool &starts[],double &out[]) {
@@ -164,18 +182,41 @@ double MADualPivotRoom(const MAEarlyContext &ctx,const int side,const double pri
  double level=side>0?ctx.high:ctx.low,d=side*(level-price);
  return level>0&&d>=0&&(room<0||d<room)?d:room;
 }
-bool MADualRoomOK(const double space,const bool occupied,const int grade) {
- return !occupied&&(space<0?grade<2:space>=.75);
+// M3 price events. No zone, room, previous signal or cooldown is an input.
+// Compare signed highs/lows so both directions use the same close-only rules.
+// 1 expansion from balance, 4 structural break, 3/5 resumption, 6 reversal.
+int MADualEvidenceOK(const MqlRates &bars[],const MAFlowRow &rows[],const int i,const int side,
+ const double swing,const bool fast,const bool aligned,const bool pair,
+ const double body,const double pos,const double atr,const double hi,const double lo,
+ const double hi3,const double lo3,const bool touch) {
+ if(i<8||atr<=0||pos<.75) return 0;
+ MqlRates b=bars[i],p=bars[i-1];
+ MAFlowRow r=rows[i];
+ double x=side*b.close,edge=side>0?hi:-lo,local=side>0?hi3:-lo3;
+ bool alignedTrend=fast&&aligned&&r.ribbon==side;
+ bool crossed=swing>0&&x>side*swing&&side*(p.close-swing)<=0;
+ bool outside=x>edge+.05*atr;
+ if(pair) {
+  double before=side>0?bars[i-2].high:-bars[i-2].low;
+  for(int k=i-3;k>=i-4;k--) before=MathMax(before,side>0?bars[k].high:-bars[k].low);
+  return alignedTrend&&crossed&&x>before&&side*(b.close-p.open)>=.8*atr?5:0;
+ }
+ if(body<.8||x<=(side>0?p.high:-p.low)) return 0;
+ // A previously one-sided move loses its short-term extreme and both EMAs.
+ double prior=side>0?bars[i-8].high:-bars[i-8].low;
+ for(int k=i-7;k<=i-4;k++) prior=MathMax(prior,side>0?bars[k].high:-bars[k].low);
+ double recent=side>0?lo3:-hi3;
+ if(prior-recent>=3*atr&&pos>=.8&&side*(p.close-rows[i-1].e13)<=0&&
+    x>local&&x>side*r.e13&&x>side*r.e21) return 6;
+ // Activity confirms release from a compact range, including against the old cloud.
+ if(outside&&hi-lo<=3*atr&&pos>=.8&&x>side*r.e21&&
+    (r.volumeRatio>=1.3||(body>=1.5&&r.volumeRatio>=1))) return 1;
+ // A close further along an already broken swing is not another crossing.
+ if(!alignedTrend||!crossed) return 0;
+ if(outside) return 4;
+ return touch&&x>local?3:0;
 }
-// v4 only. Never wait for a later confirmation or apply M3 rules to M1.
-bool MADualM3Quality(const MAEarlyEvent &e,const MADualEvidence &info) {
- // A VWAP touch alone says nothing about acceptance. For unsupported
- // one-bar triggers require the close to retain most of the move.
- if(info.setup==3||info.setup==5) return true;
- return e.structureBreak||e.m5Aligned||e.closePosition>=.8;
-}
-// The only removable obstruction is a pre-existing M5 band containing
-// this close. Keep the original R and opposingZone for grading and export.
+// v4 overlap annotation retained for diagnostics only. Never gates rank or delivery.
 double MADualDriveATR(const MAEarlyEvent &e,const MADualEvidence &info,const bool fast,
  const MAM3Step &s,const datetime lastLeg,const datetime prior,const MAEarlyContext &m5,
  const MAEarlyContext &h1,const MAZone &zones[]) {
@@ -218,12 +259,6 @@ bool MADualPair(const MqlRates &b,const MqlRates &prev,const MAFlowRow &p,const 
     side*(b.close-info.vwap)<=.25*atr||side*(b.close-b.open)<=0||side*(b.close-prev.close)<=0) return false;
  bool held=side>0?prev.low<=p.e13&&b.low>prev.low:prev.high>=p.e13&&b.high<prev.high;
  return held&&side*(prev.close-prev.open)>0&&side*(prev.close-p.e13)>0&&side*(b.close-prev.open)>=.35*atr;
-}
-// A structural break defines its own risk even when it also leaves a broad
-// parent band. A weak countertrend response is annotated without vetoing it.
-int MADualResolveM3(const int setup,const int independent,const bool beyondSwing) {
- if(setup==2&&beyondSwing&&(independent==1||independent==4)) return independent;
- return setup;
 }
 // For M1, only the candidate is inherited. Suppressed counter-signals cannot
 // terminate a kept entry. For M3, both generation and lifecycle use native M3.
@@ -295,44 +330,51 @@ void MADualAnalyze(const MqlRates &bars[],const MAFlowRow &rows[],const int seco
   bool breakout=side*(b.close-r.e13)>0&&side*(b.close-(side>0?hi:lo))>.05*atr;
   bool compressed=hi-lo<=3*atr||MathAbs(bars[i-1].close-bars[i-8].open)<=atr;
   bool pullback=touch&&fast&&(side>0?b.close>hi3:b.close<lo3)&&(!mainLane||rows[i-1].ribbon==side);
-  info.setup=pair?5:MADualClassify(zone>=0,breakout,compressed,pullback,body,side*(b.close-info.vwap)/atr,info.vwap>0,side*cloud);
-  if(info.setup==0) continue;
-  if(mainLane) {
+  bool qualified=true;
+  if(!mainLane) {
+   info.setup=MADualClassify(zone>=0,breakout,compressed,pullback,body,side*(b.close-info.vwap)/atr,info.vwap>0,side*cloud);
+   if(info.setup==0) continue;
+  } else {
    double swing=side>0?m3[j3].high:m3[j3].low;
    e.structureBreak=swing>0&&side*(b.close-swing)>0;
-   if(info.setup==2) {
-    int independent=MADualClassify(false,breakout,compressed,false,body,side*(b.close-info.vwap)/atr,info.vwap>0,side*cloud);
-    bool counter=cloud==-side&&have5&&m5[j5].alignment==-side&&info.vwap>0&&side*(b.close-info.vwap)<0;
-    bool recovered=side*(b.close-r.e21)>0&&side*(b.close-(side>0?hi3:lo3))>0;
-    info.setup=MADualResolveM3(info.setup,independent,e.structureBreak);
-    info.breakoutPriority=info.setup!=2;info.counterReaction=counter&&!recovered&&info.setup==2;
+   info.setup=MADualEvidenceOK(bars,rows,i,side,swing,fast,have5&&m5[j5].alignment==side,pair,
+     body,pos,atr,hi,lo,hi3,lo3,touch);
+   qualified=info.setup!=0;
+   // Optional legacy observations are separate from ordinary ranked episodes.
+   if(!qualified) {
+    if(!pair&&!breakout) continue;
+    info.setup=pair?5:compressed?1:4;
    }
+   info.breakoutPriority=zone>=0&&(info.setup==1||info.setup==4);
+   // Measure the entire uninterrupted run in the same prior 8-bar window.
+   // A slowing final bar must not reset accumulated progress. Exclude the trigger.
+   int origin=i-1;
+   while(origin>i-8&&side*(bars[origin].close-bars[origin-1].close)>0) origin--;
+   info.running=i-1-origin>=3&&side*(bars[i-1].close-bars[origin].close)>=1.5*atr;
+   info.counterReaction=cloud==-side&&have5&&m5[j5].alignment==-side;
    e.source=b.time;e.closed=closed;e.episode=closed;e.side=side;e.type=1;e.price=b.close;
    e.atrBefore=atr;e.bodyATR=body;e.closePosition=pos;e.volumeRatio=r.volumeRatio;
    e.boundary=side>0?MathMin(b.low,lo):MathMax(b.high,hi);
    e.reference=side>0?hi:lo;e.localSpaceR=-1;
-   if(info.setup==3) e.reference=side>0?hi3:lo3;
+   if(info.setup==3||info.setup==6) e.reference=side>0?hi3:lo3;
    if(pair) {
     e.boundary=side>0?MathMin(b.low,bars[i-1].low):MathMax(b.high,bars[i-1].high);
     e.reference=bars[i-1].close;info.pairMoveATR=side*(b.close-bars[i-1].open)/atr;
    }
-   e.reason=pair?5:info.setup==2?4:info.setup==3?1:2;
+   e.reason=pair?5:info.setup==6?6:info.setup==3?1:2;
    e.m5Aligned=have5&&m5[j5].alignment==side;e.h1Aligned=haveH&&h1[jh].alignment==side;
    e.cloudContext=cloud==side;e.cloudChanged=m3[j3].cloudChanged;
    datetime sweep=side>0?m3[j3].bullSweep:m3[j3].bearSweep;
    e.sweep=sweep>0&&closed-sweep<=720;
-  } else if((e.grade>=2&&!have5)||(e.grade==3&&!haveH)) continue;
+  }
+  if(!mainLane&&((e.grade>=2&&!have5)||(e.grade==3&&!haveH))) continue;
   if(zone>=0) {
    e.zoneContext=true;e.zoneFormed=zones[zone].formed;e.zoneSeconds=zones[zone].seconds;
    e.zoneLow=zones[zone].low;e.zoneHigh=zones[zone].high;
-   if(mainLane&&info.setup==2) {
-    e.boundary=side>0?MathMin(e.boundary,e.zoneLow):MathMax(e.boundary,e.zoneHigh);
-    e.reference=side>0?e.zoneHigh:e.zoneLow;
-   }
   }
   double risk=side*(b.close-e.boundary);if(risk<=0) continue;
   double room=MAEarlyObstacle(zones,closed,closed,side,b.close,300);
-  bool inside=room==0;
+  bool inside=room==0;info.insideBand=inside;
   if(have5) room=MADualPivotRoom(m5[j5],side,b.close,room);
   if(haveH) room=MADualPivotRoom(h1[jh],side,b.close,room);
   e.spaceR=room>=0?room/risk:-1;
@@ -340,14 +382,13 @@ void MADualAnalyze(const MqlRates &bars[],const MAFlowRow &rows[],const int seco
    double local=MAEarlyObstacle(zones,closed,closed,side,b.close,60);
    e.localSpaceR=local>=0?local/risk:-1;
   }
-  e.opposingZone=e.opposingZone||e.localSpaceR==0||room==0;
-  if(mainLane&&!MADualM3Quality(e,info)) continue;
+  e.opposingZone=e.opposingZone||e.localSpaceR==0||inside;
   MAEarlyEvent previous=side>0?bull:bear;
   if(mainLane&&inside&&have5&&haveH&&parentsFrom>0&&parentsFrom<=closed&&i<ArraySize(steps)) {
    double distance=MADualDriveATR(e,info,fast,steps[i],driveLeg,previous.closed,m5[j5],h1[jh],zones);
    if(distance>0) {info.drive=true;info.nextObstacleATR=distance;}
   }
-  if(!info.drive&&((pair&&e.spaceR<0)||!MADualRoomOK(e.spaceR,e.opposingZone,e.grade))) {
+  if(mainLane&&!qualified) {
    // Require a real containing opposing band, never merely a nearby pivot.
    if(mainLane&&inside&&have5&&haveH&&parentsFrom>0&&parentsFrom<=closed&&
       MAM3WarningOK(e,info,fast,m1,vwap,j1,bars[i-1].close,lastWarning,previous.closed)) {
@@ -370,10 +411,9 @@ void MADualAnalyze(const MqlRates &bars[],const MAFlowRow &rows[],const int seco
    }
    continue;
   }
-  if(info.drive) e.grade=1;
-  else if(mainLane) e.grade=MAEarlyGrade(e.structureBreak,e.sweep,fast,e.m5Aligned,e.h1Aligned,e.volumeRatio,
+  if(mainLane) e.grade=MAEarlyGrade(e.structureBreak,e.sweep,fast,e.m5Aligned,e.h1Aligned,e.volumeRatio,
     body,e.spaceR,b.spread>0?b.spread*point/risk:-1,true,e.opposingZone);
-  if(!MADualFresh(e,previous,info.setup)) continue;
+  if(!mainLane&&!MADualFresh(e,previous,info.setup)) continue;
   if(info.drive) driveLeg=steps[i].began;
   keep=0;
   for(int k=0;k<ArraySize(pending);k++) {

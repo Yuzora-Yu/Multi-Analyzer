@@ -6,10 +6,11 @@ const target=path.join(__dirname,'../early-m3-core.js');
 const native={
   MAEarlyCore:['MAEarlyAppend','MAEarlyZoneKnown','MAEarlyObstacle','MAEarlyTypeName'],
   MAM3Structure:['MAM3Structure'],
+  MAM3Watch:['MAM3Watches'],
   MAEarlyDualCore:['MAM3Recoveries','MAM3WarningOK','MADualNearVWAP','MADualHoldOK','MADualSetup',
     'MADualVwap','MADualLast','MADualFresh','MADualClassify','MADualReaction','MADualPivotRoom',
-    'MADualRoomOK','MADualM3Quality','MADualDriveATR','MADualAppend','MADualEnd','MADualPair',
-    'MADualResolveM3','MADualAnalyze']
+    'MADualEvidenceOK','MADualReconsider','MADualDriveATR','MADualAppend','MADualEnd','MADualPair',
+    'MADualAnalyze']
 };
 const hashes={}, fields=new Set(), functions=[];
 // Follow the MQL value-copy rules used in tests/load-early-dual.cjs.
@@ -19,12 +20,12 @@ function translate(body){
     .replace('MAM3Step state;', 'let state={};')
     .replace('out[i]=state;', 'out[i]={...state};')
     .replace('MAEarlyEvent bull,bear;', 'let bull={},bear={};')
-    .replace(/\b(?:MADualEvidence|MAEarlyEvent|MAM3Hold|MAM3Warning|MAM3Recovery) (\w+);/g,'let $1={};')
+    .replace(/\b(?:MADualEvidence|MAEarlyEvent|MAM3Hold|MAM3Warning|MAM3Watch|MAM3Recovery) (\w+);/g,'let $1={};')
     .replace(/\bMAEarlyEvent (\w+)=([^;]+);/g,'let $1={...($2)};')
     .replace('e=classic[next++];','e={...classic[next++]};')
     .replace('int pending[];','let pending=[];')
     .replace(/\b(?:const\s+)?(?:datetime|bool|string|double|int|MADualEvidence|MqlRates|MAFlowRow|MAM3Step)\s+/g,'let ')
-    .replace(/\(double\)/g,'')
+    .replace(/\((?:int|double)\)/g,'')
     .replace('out[n]=e;', 'out[n]={...e};')
     .replace('facts[n]=info;', 'facts[n]={...info};')
     .replace(/(bull|bear)=e;/g,'$1={...e};');
@@ -52,7 +53,7 @@ for(const [name,required] of Object.entries(native)){
 function webModule(Early,View,Feed){
   'use strict';
   /*NATIVE*/
-  const VERSION='early-dual-v4-web.1', MIN_BARS=220;
+  const VERSION='early-dual-v5-web.1', MIN_BARS=220;
   const MathMin=Math.min,MathMax=Math.max,MathAbs=Math.abs,MathFloor=Math.floor,
     ArraySize=a=>a.length,ArrayResize=(a,n)=>a.length=n,ArrayInitialize=(a,v)=>a.fill(v),
     MAEarlyGrade=Early?.grade,dualWarnings=[];
@@ -129,10 +130,16 @@ function webModule(Early,View,Feed){
     MAM3Recoveries(m3,rows,through,recoveries);
     MADualAnalyze(m3,rows,180,m1,vwap,ctx,contexts.m5,contexts.h1,zones,[],point,
       through,events,facts,steps,holds,Math.max(parents[1][0][59].time+900,parents[3][0][59].time+14400));
+    const watches=[];
+    MAM3Watches(m3,rows,through,watches);
+    MADualReconsider(events,facts,watches);
+    const w=watches.at(-1);
+    const watch=w?.closed===through?{confirmedAt:w.closed*1000,side:w.side>0?'BULL':w.side<0?'BEAR':'FLAT',
+      kind:w.kind===1?'STALL':'SQUEEZE',high:w.high,low:w.low,price:w.price}:null;
     const base=e=>({sourceTime:(e.closed-180)*1000,confirmedAt:e.closed*1000,
       side:e.side>0?'BULL':'BEAR',price:e.price});
     const closedVwap=vwap[m1.length-1-(cutoff-through)/60];
-    return {available:true,reason:null,through:through*1000,version:VERSION,reconstructed:true,
+    return {available:true,reason:null,watch,through:through*1000,version:VERSION,reconstructed:true,
       basis:'BYBIT_VOLUME_M1_UTC',realDelivery:false,m3Bars:n,vwap:closedVwap||null,
       cloud:ctx.at(-1).cloud,alignment:ctx.at(-1).alignment,
       events:events.map((e,i)=>{
@@ -140,7 +147,7 @@ function webModule(Early,View,Feed){
         return {...base(e),episodeConfirmedAt:e.episode*1000,type:MAEarlyTypeName(e.type),
           rank:'CBAS'[e.grade],trigger:MADualSetup(f.setup),withdrawalClose:e.boundary,
           reference:e.reference,activityRatio:e.volumeRatio>0?e.volumeRatio:null,
-          obstacleSpaceR:e.spaceR>=0?e.spaceR:null,entryDayVWAP:f.vwap||null,
+          reconsider:f.reconsider>0?"BULL":f.reconsider<0?"BEAR":null,alreadyRunning:!!f.running,insideOpposingBand:!!f.insideBand,zonePolicy:"CONTEXT_ONLY",obstacleSpaceR:e.spaceR>=0?e.spaceR:null,entryDayVWAP:f.vwap||null,
           nearVWAP:f.vwap>0?MADualNearVWAP(e,f):null,drive:!!f.drive,counterReaction:!!f.counterReaction,
           structureBreak:!!e.structureBreak,m5Aligned:!!e.m5Aligned,h1Aligned:!!e.h1Aligned,
           zone:e.zoneContext?{low:e.zoneLow,high:e.zoneHigh,seconds:e.zoneSeconds,formedAt:e.zoneFormed*1000}:null};
@@ -154,13 +161,13 @@ function webModule(Early,View,Feed){
     try{return run(input?.frames?{...input.frames,point:input.point,now:input.now}:input);}
     catch(error){
       const reason=/^[A-Z0-9_]+$/.test(error.message)?error.message:'M3_CALCULATION';
-      return {available:false,reason,through:null,version:VERSION,events:[],structure:[],warnings:[],holds:[],recoveries:[]};
+      return {available:false,reason,watch:null,through:null,version:VERSION,events:[],structure:[],warnings:[],holds:[],recoveries:[]};
     }
   }
   return Object.freeze({VERSION,MIN_BARS,SOURCE_HASHES,evaluate});
 }
 
-const output=`/* Generated by mt5/build-web-m3.cjs from Home.25 early-dual-v4. */
+const output=`/* Generated by mt5/build-web-m3.cjs from Home.28 early-dual-v5. */
 (function(root,factory){
   const node=typeof module==='object'&&module.exports;
   const api=node?factory(require('./early-alert-core.js'),require('./early-alert-view.js'),require('./market-feed.js'))

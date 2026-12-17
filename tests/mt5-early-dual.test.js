@@ -29,8 +29,8 @@ function fixture(seconds=60,n=20,side=1) {
  m5.push({...parent});h1.push({...parent});if(seconds===180)m3.push({...parent});
  return {bars,r,seconds,classic,m3,m5,h1,zones,move,closed,parent};
 }
-function run(f,cutoff=f.bars.at(-1).time+f.seconds) {
- const c=load(),events=[],facts=[],{bars,r,seconds,m3,m5,h1,zones,classic}=f;
+function run(f,cutoff=f.bars.at(-1).time+f.seconds,variant='v5') {
+ const c=load(variant),events=[],facts=[],{bars,r,seconds,m3,m5,h1,zones,classic}=f;
  c.MADualAnalyze(bars,r,seconds,bars,bars.map(()=>100),m3,m5,h1,zones,classic,.01,cutoff,events,facts);
  return structuredClone({events,facts});
 }
@@ -65,19 +65,25 @@ test('VWAP, cloud, range, reaction and pullback are distinct with symmetric sign
  assert.equal(decide(true,false,false,false,.4,-1,true,-1),2);
  assert.equal(decide(false,false,false,false,2,1,true,1),0);
 });
-test('only a previously formed surviving parent band can supply a reversal',()=>{
+test('only a previously formed surviving parent band supplies context; v4 alone treats it as the reversal',()=>{
  const f=fixture(180),z={side:1,seconds:900,formed:f.closed-180,retiredAt:0,low:99.2,high:100.2};
- f.zones.push(z);let a=run(f);assert.equal(a.facts[0].setup,2);assert.equal(a.events[0].boundary,99.2);
+ f.zones.push(z);const old=run(f,f.closed,'v4');assert.equal(old.facts[0].setup,2);assert.equal(old.events[0].boundary,99.2);
+ const a=run(f);assert.equal(a.facts[0].setup,1);assert.equal(a.events[0].boundary,99.6);assert.equal(a.events[0].zoneSeconds,900);
  z.retiredAt=f.closed+1;assert.deepEqual(run(f),a);
- z.retiredAt=f.closed;assert.equal(run(f).facts[0].setup,1);
- z.retiredAt=0;z.formed++;assert.equal(run(f).facts[0].setup,1);
- z.formed--;z.seconds=60;assert.equal(run(f).facts[0].setup,1);
+ const absent=()=>{assert.equal(run(f).events[0].zoneSeconds,0);assert.equal(run(f,f.closed,'v4').facts[0].setup,1);};
+ z.retiredAt=f.closed;absent();
+ z.retiredAt=0;z.formed++;absent();
+ z.formed--;z.seconds=60;absent();
 });
-test('fresh blocking band, close pivot and unknown headroom do not pass as ample space',()=>{
+test('M1 comparison retains near, zero and unknown space without repeating the v4 veto',()=>{
  const f=fixture();f.zones.push({side:-1,seconds:300,low:101.5,high:102,formed:f.closed,retiredAt:0});
- assert.equal(run(f).events.length,0);f.zones[0].formed++;assert.equal(run(f).events.length,1);
- f.m5[0].high=101;assert.equal(run(f).events.length,0);
- const c=load();assert(!c.MADualRoomOK(-1,false,2));assert(c.MADualRoomOK(-1,false,1));
+ const old=()=>run(f,f.closed,'v4'),current=()=>run(f).events[0];
+ assert.equal(old().events.length,0);assert(current().spaceR>0&&current().spaceR<.75);
+ f.zones[0].formed++;assert.equal(old().events.length,1);assert(current().spaceR>.75);
+ f.m5[0].high=101;assert.equal(old().events.length,0);assert.equal(current().spaceR,0);
+ assert(!current().opposingZone);
+ f.m5[0].high=f.h1[0].high=0;assert.equal(current().spaceR,-1);assert.equal(current().grade,2);
+ const c=load('v4');assert(!c.MADualRoomOK(-1,false,2));assert(c.MADualRoomOK(-1,false,1));
  assert(!c.MADualRoomOK(.7499,false,1));assert(c.MADualRoomOK(.75,false,1));assert(!c.MADualRoomOK(2,true,1));
 });
 test('VWAP resets only with covered day start and stays unknown after a missing minute',()=>{
@@ -87,7 +93,7 @@ test('VWAP resets only with covered day start and stays unknown after a missing 
  c.MADualVwap(bars,[false,true,false,false,false],result);assert.deepEqual(result,[0,100,100.5,0,0]);
  bars[2].tick_volume=0;c.MADualVwap(bars,[false,true,false,false,false],result);assert.equal(result[2],0);
 });
-test('same-direction churn is blocked even after EXIT, with fresh progress and distinct reversal exceptions',()=>{
+test('filtered M1 same-direction churn is blocked even after EXIT, with fresh progress and distinct reversal exceptions',()=>{
  const f=fixture();f.r[11].exitLong=true;f.move(14,1,101.3);
  const a=run(f);assert.deepEqual(a.events.map(e=>e.type),[1,7]);
  const c=load(),old=a.events[0],e={...old,closed:old.closed+180,grade:3};
@@ -101,10 +107,12 @@ test('independent withdrawal, opposite, expiry and gap keep immutable IDs, rank 
   if(reason===3){b.low=99;b.close=99;}
   if(reason===4){
    const end=f.move(11,-1);b.close=99.2;b.low=99.1;
-   // Stay within the original boundary. Use a parent reaction for the opposing signal.
-   f.bars[9].low=98;f.classic[0].boundary=98;
+   // Stay within the original boundary. The M3 opposing close crosses a
+   // fresh low with ordered averages, independently of the parent zone.
+   b.open=b.high=100.5;
+   f.bars[5].low=98;f.classic[0].boundary=98;
    f.zones.push({side:-1,seconds:300,formed:b.time,low:100,high:100.3,retiredAt:0});
-   for(const arr of [f.m3,f.m5,f.h1])arr.push({...f.parent,alignment:-1,closed:end});
+   for(const arr of [f.m3,f.m5,f.h1])arr.push({...f.parent,alignment:-1,closed:end,low:99.5,cloud:-1});
   }
   if(reason===6)for(const bar of f.bars.slice(11))bar.time+=seconds;
   if(reason===7)f.r[11].exitLong=true;
@@ -175,7 +183,8 @@ test('M3 notices describe the initial context without changing rank, reservation
   const steps=f.bars.map(b=>({closed:b.time+180,side,began:start,breached:false}));
   if(counter){
    f.zones.push({side,seconds:900,formed:start,retiredAt:0,low:99.8,high:100.2});
-   f.m3[0].cloud=f.m5[0].alignment=-side;f.r[10].e21=100+2*side;
+   f.m3[0].cloud=f.m5[0].alignment=-side;
+   f.bars[5][side>0?'high':'low']=100+3*side;
   }else{
    f.m3[0][side>0?'high':'low']=100+side*.5;
    for(const [seconds,center] of [[300,price],[900,100+4*side]])
@@ -183,30 +192,31 @@ test('M3 notices describe the initial context without changing rank, reservation
   }
   Object.assign(f.bars[11],{close:100-2*side,high:102,low:98});
   c.MADualAnalyze(f.bars,f.r,180,[{time:f.closed-60}],[counter?100+3*side:100],f.m3,f.m5,f.h1,f.zones,[],.01,f.closed+180,events,facts,steps,[],start);
-  assert.deepEqual(events.map(e=>[e.type,e.grade]),[[1,1],[3,1]]);
-  const tag=counter?'逆行・回復未確認':'M5反対帯内',before=JSON.stringify([events,facts]);
+  const grade=counter?1:2,rank='CBAS'[grade];
+  assert.deepEqual(events.map(e=>[e.type,e.grade]),[[1,grade],[3,grade]]);
+  const tag=counter?'逆行・M3雲とM5に逆行':'M5反対帯内',before=JSON.stringify([events,facts]);
   const signal={events:events.slice(0,1),facts:facts.slice(0,1)};
-  const muted=journal();muted.M3MinimumNoticeRank=2;assert(record(muted,signal,180,f.closed));assert.equal(muted.alerts.length,0);
+  const muted=journal();muted.M3MinimumNoticeRank=grade+1;assert(record(muted,signal,180,f.closed));assert.equal(muted.alerts.length,0);
   assert(record(c,signal,60,f.closed));assert.equal(c.alerts.length,0);
   assert(record(c,signal,180,f.closed));assert(record(c,{events,facts},180,f.closed+180));
   assert.deepEqual(c.alerts.filter(x=>x==='sound'),['sound','sound']);
-  assert(c.alerts[0].includes((side>0?'BULL':'BEAR')+' B 新規 '));assert(c.alerts[0].includes(tag));
-  assert.match(c.alerts[2],/B 撤回/);assert(c.alerts[2].includes('（初回 '+tag+'）'));
+  assert(c.alerts[0].includes((side>0?'BULL':'BEAR')+' '+rank+' 新規 '));assert(c.alerts[0].includes(tag));
+  assert(c.alerts[2].includes(rank+' 撤回'));assert(c.alerts[2].includes('（初回 '+tag+'）'));
   assert.equal(c.dualReceipts.length,3);
   for(const receipt of c.dualReceipts.slice(1)){
    const {event,notificationReserved}=JSON.parse(receipt);
-   assert(notificationReserved);assert.equal(event.rank,'B');
+   assert(notificationReserved);assert.equal(event.rank,rank);
    assert.equal(event.counterRecoveryPending,counter);assert.equal(event.m5OverlapBreak,!counter);
    assert(!receipt.includes(tag));
   }
   assert.equal(JSON.stringify([events,facts]),before);
  }
 });
-test('v4 uses a new ledger and never replays pre-attachment signals or withdraws a v3 reservation',()=>{
+test('v5 uses a new ledger and never replays pre-attachment signals or withdraws an older reservation',()=>{
  const c=journal(),now=1800000000;
  const source=fs.readFileSync('mt5/home/MAEarlyDualView.mqh','utf8');
- assert.match(source,/dualScope="early-dual-v4\|"\+earlyScope/);
- assert.equal(c.DualPrefix(60),'dual-v4:M1:');assert.equal(c.DualPrefix(180),'dual-v4:M3:');
+ assert.match(source,/dualScope="early-dual-v5\|"\+earlyScope/);
+ assert.equal(c.DualPrefix(60),'dual-v5:M1:');assert.equal(c.DualPrefix(180),'dual-v5:M3:');
  const e={source:now-180,closed:now,episode:now,side:-1,type:1,grade:2,boundary:101};
  c.earlyBaseline=now;
  assert(record(c,{events:[e],facts:[{setup:1}]},180,now));
@@ -215,6 +225,8 @@ test('v4 uses a new ledger and never replays pre-attachment signals or withdraws
  c.dualReceipts.push('{"notificationReserved":true,"withdrawalClose":101,"rank":"A","deliveryReceipt":false}');
  const end={...e,source:now,closed:now+180,type:3};
  c.dualClosed=end.closed;
+ assert(!c.DualEligible([end],0,180,end.closed+1));
+ c.dualIDs[0]='dual-v4:M3:'+c.EarlyID(e);
  assert(!c.DualEligible([end],0,180,end.closed+1));
  c.dualIDs[0]=c.DualPrefix(180)+c.EarlyID(e);
  assert(c.DualEligible([end],0,180,end.closed+1));
@@ -246,20 +258,23 @@ test('AI JSON separates actual reserved observations and reconstructed events, i
  assert(record(c,a,180,f.closed));c.ExportDual(1);
  const obj=JSON.parse('{'+out.slice(1)+'}');
  assert.equal(obj.mode,'DUAL_FILTERED');assert.equal(obj.dual.m3Events[0].sourceFrame,'M3');
- assert.equal(obj.dual.spec,'early-dual-v4');
- assert.equal(obj.dual.m3Events[0].spec,'early-dual-v4');assert.equal(obj.dual.m3Events[0].entryM3ClosedServerTime,f.closed);
+ assert.equal(obj.dual.spec,'early-dual-v5');
+ assert.equal(obj.dual.m3Events[0].spec,'early-dual-v5');assert.equal(obj.dual.m3Events[0].entryM3ClosedServerTime,f.closed);
+ assert.equal(obj.dual.m3Events[0].zonePolicy,'CONTEXT_ONLY');
  assert.equal(obj.dual.observedReceipts[0].event.id,obj.dual.m3Events[0].id);assert.equal(obj.dual.m3Candles.length,20);
  out='';c.dualReady=false;c.ExportDual(1);assert.equal(JSON.parse('{'+out.slice(1)+'}').dual.m3Cloud,null);
  out='';c.EarlyMode=1;c.CompactM1Cautions=true;c.earlyClassic=[{...a.events[0],grade:1,spaceR:.3}];c.ExportDual(1);
  const keep=JSON.parse('{'+out.slice(1)+'}');
- assert.equal(keep.mode,'M3_KEEP_M1');assert.equal(keep.dual.minimumNoticeRank,'B');assert.equal(keep.dual.displaySpec,'early-v2');
- assert.equal(keep.dual.classicMarkerCautions[0].reason,'OBSTACLE');
+ assert.equal(keep.mode,'M3_KEEP_M1');assert.equal(keep.dual.minimumNoticeRank,'B');assert.equal(keep.dual.displaySpec,'early-v3');
+ assert.deepEqual(keep.dual.classicMarkerCautions,[]);
+ c.earlyClassic.push({...c.earlyClassic[0],closed:f.closed+180});
+ out='';c.ExportDual(1);assert.equal(JSON.parse('{'+out.slice(1)+'}').dual.classicMarkerCautions[0].reason,'REPEAT');
  for(const [p,frame] of [[3,'M3'],[5,'M5'],[16385,'H1'],[49153,'MN1'],[1,'M1']]){
   c._Period=p;out='';c.ExportDual(1);
   const saved=JSON.parse('{'+out.slice(1)+'}');
   assert.equal(saved.mode,'M3_KEEP_M1');assert.equal(saved.dual.displayFrame,frame);
   assert.deepEqual(saved.dual.markerSources,p===1?['M1','M3']:['M3']);
-  assert.equal(saved.dual.displaySpec,p===1?'early-v2':'early-dual-v4');
+  assert.equal(saved.dual.displaySpec,p===1?'early-v3':'early-dual-v5');
   assert.equal(saved.dual.noticeFrame,'M3');assert.deepEqual(saved.dual.m3Events,keep.dual.m3Events);
   assert.deepEqual(saved.dual.observedReceipts,keep.dual.observedReceipts);
  }
@@ -274,7 +289,8 @@ test('M1 display with M3 notifications by default, M3 comes from closed native h
  const source=read('MAEarlyView.mqh');
  assert.match(source,/CopyRates\(_Symbol,tf,1,count,c\)/);
  assert.match(source,/reserved=EarlyMode==MA_EARLY_CLASSIC&&earlyNotify&&eligible/);
- assert.match(source,/earlyScope="early-v2\|"/);
+ assert.match(source,/earlyScope="early-v3\|"/);
+ assert.equal((source.match(/EarlyHash\("early-v2"\+StringSubstr\(earlyScope,8\)\)\+"\.lease"/g)||[]).length,2);
  assert.match(read('MAEarlyDualView.mqh'),/EarlyRates\(PERIOD_M3,/);
  assert.doesNotMatch(read('MAEarlyDualView.mqh'),/ApplyAiSettings|OrderSend|SendMail|SendNotification|WebRequest/);
 });
@@ -282,7 +298,9 @@ test('original M1 cautions only use prior entries and never erase A/S or change 
  const c=load(),first={type:1,closed:1000,side:1,price:100,atrBefore:1,grade:1,zoneSeconds:0,spaceR:.5};
  const entries=[first,{...first,closed:1240,spaceR:.75},{...first,closed:1420,spaceR:.8},{...first,grade:2,closed:1600}];
  const input=JSON.stringify(entries);
- assert.deepEqual(entries.map((_,i)=>c.MADualCaution(entries,i)),[1,0,2,0]);
+ const legacy=load('v4');
+ assert.deepEqual(entries.map((_,i)=>legacy.MADualCaution(entries,i)),[1,0,2,0]);
+ assert.deepEqual(entries.map((_,i)=>c.MADualCaution(entries,i)),[0,2,2,0]);
  assert.equal(JSON.stringify(entries),input);assert.equal(c.MADualCaution(entries.slice(0,3),2),2);
  assert.equal(c.MADualCaution([...entries,{...first,closed:2320,spaceR:.8}],4),0);
  assert.equal(c.MADualCaution([...entries,{...first,closed:1780,spaceR:1,zoneSeconds:300,zoneFormed:1300}],4),0);
@@ -294,8 +312,8 @@ test('a suppressed opposite is never used to cancel a kept M1 and an EXIT alone 
  const result=run(f);assert.deepEqual(result.events.map(e=>e.type),[1,7]);
  assert.equal(result.events[1].closed,t+60);
 });
-test('an actual M3 pullback requires a covered VWAP, prior cloud and prior EMA touch',()=>{
- const f=fixture(180),c=load();
+test('v4 M3 pullback required a covered VWAP, prior cloud and prior EMA touch',()=>{
+ const f=fixture(180),c=load('v4');
  f.bars[6].high=102;f.bars[10].close=100.7;f.bars[10].high=100.75;f.r[10].e5=100.5;
  const m1=[{time:f.closed-60}],out=[],facts=[];
  const attempt=value=>c.MADualAnalyze(f.bars,f.r,180,m1,[value],f.m3,f.m5,f.h1,[],[],.01,f.closed,out,facts);
@@ -308,17 +326,24 @@ test('an actual M3 pullback requires a covered VWAP, prior cloud and prior EMA t
 
 // A small M3 closes inside the first bar's wick. No M1 signal or
 // M1 high/low/close can provide the second decision.
-function pairFixture(side=1) {
+function pairFixture(side=1,variant='v5') {
  const f=fixture(180,16,side),first=f.bars[9],next=f.bars[10];
  const toPrice=x=>100+side*x;
  function paint(b,o,h,l,p){
   Object.assign(b,{open:toPrice(o),high:toPrice(side>0?h:l),low:toPrice(side>0?l:h),close:toPrice(p)});
  }
- paint(first,-.2,.42,-.54,.18);paint(next,.18,.34,-.37,.31);
+ if(variant==='v4'){
+  paint(first,-.2,.42,-.54,.18);paint(next,.18,.34,-.37,.31);
+ }else{
+  // Combined progress >0.8 ATR and a fresh swing crossing, while the
+  // second close stays inside the wick and has <0.35 ATR body.
+  paint(first,-.5,.65,-.59,.18);paint(next,.18,.57,-.37,.51);
+  f.m3[0][side>0?'high':'low']=toPrice(.48);
+ }
  Object.assign(f.r[9],{e5:toPrice(.03),e13:toPrice(.05),e21:100});
  Object.assign(f.r[10],{e5:toPrice(.13),e13:toPrice(.09),e21:toPrice(.02),volumeRatio:1});
  f.classic=[];
- const c=load(),m1=[{time:f.closed-60}],prior=toPrice(-.42);
+ const c=load(variant),m1=[{time:f.closed-60}],prior=toPrice(-.42);
  f.check=(cutoff=f.closed,vwap=prior,steps=[])=>{
   const events=[],facts=[],holds=[];
   c.MADualAnalyze(f.bars,f.r,180,m1,[vwap],f.m3,f.m5,f.h1,f.zones,f.classic,.01,cutoff,events,facts,steps,holds);
@@ -334,17 +359,17 @@ test('M3 second close can trigger both directions without a prior-high break, ba
   assert.equal(a.events.length,1);assert.equal(x.side,side);assert.equal(x.type,1);assert.equal(x.grade,1);
   assert.equal(x.closed,f.closed);assert.equal(x.source,f.closed-180);
   assert.equal(x.boundary,side>0?f.bars[9].low:f.bars[9].high);
-  assert.equal(x.reference,f.bars[9].close);assert.equal(info.setup,5);assert(info.pairMoveATR>.35&&x.bodyATR<.35);
+  assert.equal(x.reference,f.bars[9].close);assert.equal(info.setup,5);assert(info.pairMoveATR>.8&&x.bodyATR<.35);
   f.bars[11].high=140;f.bars[11].low=60;f.bars[11].close=140;f.m5.push({...f.parent,closed:f.closed+1,alignment:-side});
   assert.deepEqual(f.check(),a);
   const c=load(),saved=JSON.parse(c.DualEventJson(x,info,180));
   assert.equal(saved.trigger,'M3_PULLBACK_HOLD');assert.equal(saved.pairMoveATR,info.pairMoveATR);
- assert.match(saved.id,/^dual-v4:M3:/);assert.equal(saved.rank,'B');
+  assert.match(saved.id,/^dual-v5:M3:/);assert.equal(saved.rank,'B');
   c.dualClosed=f.closed;assert(c.DualEligible(a.events,0,180,f.closed+1));
   c.M3MinimumNoticeRank=2;assert(!c.DualEligible(a.events,0,180,f.closed+1));
  }
 });
-test('the pair needs a real retest, higher low, direction, space, closed parent and fresh activity',()=>{
+test('the pair needs a real retest, higher low, fresh crossing, closed parent and fresh activity, not free space',()=>{
  const variants=[
   f=>f.bars[10].low=f.bars[9].low,
   f=>f.r[9].e13=98,
@@ -358,23 +383,40 @@ test('the pair needs a real retest, higher low, direction, space, closed parent 
   f=>f.m5[0].alignment=0,
   f=>f.m5[0].closed++,
   f=>f.m5[0].closed-=300,
+  f=>f.m3[0].high=100.52,
+  f=>f.m3[0].high=100.15
+ ];
+ for(const change of variants){const f=pairFixture();change(f);assert.equal(f.check().events.length,0,String(change));}
+ const roomChanges=[
   f=>f.m5[0].high=100.7,
   f=>f.h1[0].high=f.m5[0].high=0,
   f=>f.zones.push({side:-1,formed:f.closed,retiredAt:0,seconds:900,low:100.29,high:101})
  ];
- for(const change of variants){const f=pairFixture();change(f);assert.equal(f.check().events.length,0,String(change));}
- const f=pairFixture();assert.equal(f.check(f.closed,0).events.length,0);assert.equal(f.check(f.closed,100.25).events.length,0);
+ for(const change of roomChanges){
+  const f=pairFixture(),old=pairFixture(1,'v4');change(f);change(old);
+  assert.equal(old.check().events.length,0,String(change));
+  const current=f.check();assert.deepEqual(current.events.map(e=>[e.type,e.grade]),[[1,1]]);
+  assert.deepEqual(current.holds,[]);
+ }
+ const f=pairFixture();assert.equal(f.check(f.closed,0).events.length,0);assert.equal(f.check(f.closed,100.26).events.length,0);
  f.zones.push({side:-1,formed:f.closed+1,retiredAt:0,seconds:900,low:100.29,high:101});
  assert.equal(f.check().events.length,1);
 });
-test('M3 room holds require the exact confirmed structure, both sides, independently of real signals',()=>{
+test('v4 room holds and v5 non-signal holds require exact confirmed structure on both sides',()=>{
  for(const side of [1,-1]){
-  const f=pairFixture(side),steps=f.bars.map(b=>({closed:b.time+180,side,breached:false}));
+  const f=pairFixture(side,'v4'),steps=f.bars.map(b=>({closed:b.time+180,side,breached:false}));
   const seen=(cutoff=f.closed)=>f.check(cutoff,undefined,steps);
   const regular=seen();assert.equal(regular.events.length,1);assert.deepEqual(regular.holds,[]);
   const zone={side:-side,formed:f.closed,retiredAt:0,seconds:900,low:99.5,high:100.5};
   f.zones.push(zone);
   const blocked=seen();assert.deepEqual(blocked.events,[]);assert.deepEqual(blocked.facts,[]);
+  const current=pairFixture(side);
+  current.zones.push({...zone,low:99,high:101});
+  const atBand=()=>current.check(current.closed,undefined,steps);
+  assert.equal(atBand().events.length,1);assert.deepEqual(atBand().holds,[]);
+  current.m3[0][side>0?'high':'low']=100+side*.7;
+  assert.deepEqual(atBand().events,[]);assert.equal(atBand().holds.length,1);
+  steps[10].breached=true;assert.deepEqual(atBand().holds,[]);steps[10].breached=false;
   assert.equal(blocked.holds.length,1);
   const h=blocked.holds[0];assert.equal(h.closed,f.closed);assert.equal(h.side,side);assert(h.inside);
   assert.equal(h.spaceR,0);assert(!('grade' in h));assert(!('type' in h));
@@ -491,22 +533,30 @@ test('a confirmed structural breakout owns its local boundary even when leaving 
   const f=fixture(180,20,side);
   const zone={side,seconds:14400,formed:start,retiredAt:0,low:side>0?70:99.8,high:side>0?100.2:130};
   f.zones.push(zone);
-  // With a swing still ahead the zone remains the primary setup.
-  assert.equal(run(f).events.length,0);
+  // v4 blocked this range exit based on the broad zone's far edge.
+  assert.equal(run(f,f.closed,'v4').events.length,0);
+  const range=run(f);assert.equal(range.facts[0].setup,1);assert(!range.events[0].structureBreak);
+  assert.equal(range.events[0].boundary,100-side*.4);
   const key=side>0?'high':'low';f.m3[0][key]=100+side*.5;
   const a=run(f);assert.equal(a.events.length,1);assert(a.facts[0].breakoutPriority);
   assert.equal(a.facts[0].setup,1);assert.equal(a.events[0].boundary,100-side*.4);
   assert.equal(a.events[0].zoneSeconds,14400);assert.equal(a.events[0].zoneFormed,start);
   f.zones.push({side:-side,seconds:300,formed:f.closed,retiredAt:0,low:100+side-.05,high:100+side+.05});
-  assert.equal(run(f).events.length,0);
+  assert.equal(run(f,f.closed,'v4').events.length,0);
+  const overlap=run(f);assert.equal(overlap.events[0].grade,a.events[0].grade);
+  assert.equal(overlap.events[0].boundary,a.events[0].boundary);assert(overlap.facts[0].insideBand);
  }
 });
-test('a countertrend zone reaction is tagged without suppressing the original rank or risking an automatic upgrade',()=>{
+test('a countertrend reaction requires price evidence and keeps its original rank and tag',()=>{
  const f=fixture(180);f.zones.push({side:1,seconds:900,formed:start,retiredAt:0,low:99,high:100.2});
  f.m3[0].cloud=-1;f.m5[0].alignment=-1;f.r[10].e21=102;
  const out=[],facts=[],c=load();
- c.MADualAnalyze(f.bars,f.r,180,[{time:f.closed-60}],[103],f.m3,f.m5,f.h1,f.zones,[],.01,f.closed,out,facts);
- assert.equal(out.length,1);assert.equal(out[0].grade,1);assert.equal(facts[0].setup,2);
+ const check=ctx=>ctx.MADualAnalyze(f.bars,f.r,180,[{time:f.closed-60}],[103],f.m3,f.m5,f.h1,f.zones,[],.01,f.closed,out,facts);
+ check(load('v4'));assert.equal(facts[0].setup,2);
+ check(c);assert.deepEqual(out,[]);
+ f.bars[5].high=103;f.r[10].e21=100.2;
+ check(c);assert.equal(out.length,1);assert.equal(out[0].grade,1);assert.equal(facts[0].setup,6);
+ assert.equal(JSON.parse(c.DualEventJson(out[0],facts[0],180)).trigger,'PRICE_REVERSAL');
  assert.equal(facts[0].counterReaction,true);assert.equal(facts[0].breakoutPriority,false);
  assert.equal(JSON.parse(c.DualEventJson(out[0],facts[0],180)).counterRecoveryPending,true);
 });
@@ -524,7 +574,10 @@ test('M3 structure export is labelled reconstructed and does not write signal re
 
 function warningFixture(side) {
  const f=fixture(180,12,side),price=f.bars[10].close;
- f.m3[0][side>0?'high':'low']=100+side*.5;
+ // Structure already crossed on the last close, no fresh crossing or
+ // activity expansion. A genuine v5 signal must take priority over A!.
+ f.m3[0][side>0?'high':'low']=100-side*.05;
+ f.r[10].volumeRatio=1.1;
  f.zones.push({side:-side,seconds:900,formed:start,retiredAt:0,low:price-.25,high:price+.25});
  const m1=fixture(60).bars.slice(0,7),vwap=m1.map(()=>100);
  m1.forEach((b,i)=>b.time=f.closed+(i-4)*60);
@@ -559,9 +612,11 @@ test('M3 warning requires a directional VWAP cross, confirmed break, full eviden
   assert(!ok({minutes,event:{closed:midnight+180}}));
  }
 });
-test('M3 blocked breakout warnings stay separate from entries and cannot suppress the next valid regular signal',()=>{
+test('M3 context warnings stay separate from entries and cannot suppress the next valid regular signal',()=>{
  for(const side of [-1,1]){
   const f=warningFixture(side),c=load();
+  const expanded=warningFixture(side);expanded.r[10].volumeRatio=1.5;
+  const qualified=expanded.check(c);assert.equal(qualified.events.length,1);assert.deepEqual(qualified.warnings,[]);
   const {warnings,...empty}=f.check(c);
   assert.deepEqual(empty,{events:[],facts:[],holds:[]});assert.equal(warnings.length,1);
   const w=warnings[0];assert.equal(w.closed,f.closed);assert.equal(w.side,side);assert.equal(w.price,100+side);
@@ -793,5 +848,21 @@ test('busy writer backs off, restores all journals and restarts after the gap wi
   for(const k of ['earlyBaseline','earlyObservationThrough','earlyExitObservationThrough','dualMainThrough','dualFastThrough'])assert.equal(c[k],1001);
   c.dualClosed=1000;c.dualWarnings=[{closed:1000,side:1}];
   assert(c.RecordM3Warnings(c.dualMainThrough,1002,{}));assert(!c.alerts.length);assert(!c.dualReceipts.length);
+ }
+});
+
+test('review-only popup preference preserves the full journal, markers and the original notice rank',()=>{
+ for(const side of [1,-1])for(const review of [true,false])for(const minimum of [1,2]){
+  const c=journal(),f=fixture(180,12,side),a=run(f,f.closed);
+  Object.assign(c,{EarlyMode:1,EarlySound:false,M3ReviewPopupsOnly:true,M3MinimumNoticeRank:minimum});
+  a.events[0].grade=1;a.facts[0].reconsider=review?side:0;
+  const before=structuredClone(a);
+  assert(record(c,a,180,f.closed));assert.deepEqual(a,before);
+  assert.equal(c.dualReceipts.length,1);
+  const receipt=JSON.parse(c.dualReceipts[0]);
+  assert.equal(receipt.notificationReserved,review&&minimum===1);
+  if(!review)assert.equal(receipt.suppression,'REVIEW_ONLY');
+  assert.equal(c.alerts.length,Number(review&&minimum===1));
+  if(c.alerts.length)assert.match(c.alerts[0],side===1?/押し目買い候補/:/戻り売り候補/);
  }
 });

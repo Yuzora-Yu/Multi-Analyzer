@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {execFileSync}=require('node:child_process');
-const {aggregate3,replay}=require('../mt5/tests/load-early-dual.cjs');
+const {aggregate3,replay,load}=require('../mt5/tests/load-early-dual.cjs');
 const View=require('../early-alert-view.js');
 // Independent synthetic frames exercise both sides without writing price history.
 const M3=require('../early-m3-core.js');
@@ -35,15 +35,17 @@ test('browser M3 is reproducible from Home sources and works without Node bindin
  assert.deepEqual(structuredClone(page.MultiAnalyzerM3.evaluate(src)),expected);
 });
 
-test('matches Home.25 MQL replay on identical data, including episode ends and M5 exceptions',()=>{
+test('matches Home.28 MQL replay on identical data, including episode ends and advisory obstacles',()=>{
  const seen=new Set();
- for(const seed of [1,4,8,19]){
+ // Fixed cases exercise both directions, all five v5 setups and ancillary observations.
+ for(const seed of [1,4,7,8,14,19,32,34,43]){
   const data=sample(960,origin,seed),original=structuredClone(data),x={point:data.point};
   for(const [k,s] of Object.entries(frames))x[k]=View.checked(data[k],s,data.now,'EXCHANGE_VOLUME');
   x.m3=aggregate3(x.m1);x.starts=x.m1.map(b=>b.time%86400===0);
   const native=replay(x),web=M3.evaluate(data);
   assert.deepEqual(data,original);
   assert.equal(web.available,true);assert.equal(web.through,data.now);
+  assert.match(web.version,/^early-dual-v5-web\./);
   assert.equal(web.m3Bars,320);assert.equal(web.realDelivery,false);
   assert.equal(web.events.length,native.main.length);
   for(const [i,e] of web.events.entries()){
@@ -54,10 +56,20 @@ test('matches Home.25 MQL replay on identical data, including episode ends and M
    assert.equal(e.side,m.side>0?'BULL':'BEAR');assert.equal(e.rank,'CBAS'[m.grade]);
    assert.equal(e.price,m.price);assert.equal(e.withdrawalClose,m.boundary);
    assert.equal(e.type,['','SIGNAL','LEGACY_UPGRADE','INVALIDATED','OPPOSITE','EXPIRED','DATA_GAP','DIRECTIONAL_EXIT'][m.type]);
-   assert.equal(e.trigger,['','RANGE_BREAK','PARENT_REVERSAL','PULLBACK','DISPLACEMENT','M3_PULLBACK_HOLD'][f.setup]);
+   assert.equal(e.trigger,{1:'RANGE_BREAK',3:'PULLBACK',4:'DISPLACEMENT',5:'M3_PULLBACK_HOLD',6:'PRICE_REVERSAL'}[f.setup]);
+   assert.notEqual(e.trigger,undefined);
+   assert.equal(e.zonePolicy,'CONTEXT_ONLY');
+   assert.equal(e.insideOpposingBand,!!f.insideBand);
+   assert.equal(e.obstacleSpaceR,m.spaceR>=0?m.spaceR:null);
    assert.equal(e.entryDayVWAP,f.vwap||null);assert.equal(e.drive,!!f.drive);
    assert.equal(e.counterReaction,!!f.counterReaction);assert.notEqual(e.rank,'S');
-   if(e.drive)seen.add('drive');
+   if(e.type==='SIGNAL'){
+    seen.add(e.trigger);
+    if(e.drive)seen.add('drive');
+    if(e.insideOpposingBand)seen.add(e.side+'_inside');
+    if(e.obstacleSpaceR>0&&e.obstacleSpaceR<.75)seen.add('near');
+    if(e.counterReaction)seen.add('counter');
+   }
    seen.add(e.side);seen.add(e.type);seen.add(e.rank);
   }
   assert.deepEqual(web.structure.map(x=>x.confirmedAt),native.steps.filter(x=>x.change===2).map(x=>x.closed*1000));
@@ -66,7 +78,33 @@ test('matches Home.25 MQL replay on identical data, including episode ends and M
   if(web.holds.length)seen.add('hold');
   if(web.warnings.length)seen.add('warning');
  }
- for(const key of ['BULL','BEAR','A','B','SIGNAL','DIRECTIONAL_EXIT','hold','warning','drive'])assert(seen.has(key),key);
+ for(const key of ['BULL','BEAR','A','B','SIGNAL','DIRECTIONAL_EXIT','OPPOSITE','INVALIDATED','EXPIRED',
+  'RANGE_BREAK','PULLBACK','DISPLACEMENT','M3_PULLBACK_HOLD','PRICE_REVERSAL',
+  'BULL_inside','BEAR_inside','counter','near','hold','warning','drive'])assert(seen.has(key),key);
+});
+
+test('latest watch matches Home on its close only, including neutral compression and both stalls',()=>{
+ const native=load();
+ for(const [seed,minutes,kind,side] of [
+   [1,723,'STALL','BULL'],[7,741,'STALL','BEAR'],
+   [2,831,'SQUEEZE','FLAT'],[3,903,'SQUEEZE','BULL'],[7,948,'SQUEEZE','BEAR']
+ ]){
+  const d=sample(960,origin,seed),now=origin+minutes*60000;
+  const bars=aggregate3(View.checked(d.m1,60,now,'EXCHANGE_VOLUME')),watches=[];
+  native.MAM3Watches(bars,View.rows(bars),now/1000,watches);
+  const last=watches.at(-1);
+  assert.equal(last.closed*1000,now);
+  assert.equal(last.kind===1?'STALL':'SQUEEZE',kind);
+  assert.equal(['BEAR','FLAT','BULL'][last.side+1],side);
+  const web=M3.evaluate({...d,now});
+  assert.equal(web.available,true);
+  assert.deepEqual(web.watch,{confirmedAt:now,kind,side,price:last.price,low:last.low,high:last.high});
+  assert.equal(web.watch.low,Math.min(...bars.slice(-8).map(b=>b.low)));
+  assert.equal(web.watch.high,Math.max(...bars.slice(-8).map(b=>b.high)));
+  assert.deepEqual(M3.evaluate({...d,now:now+120000}).watch,web.watch);
+  assert.notEqual(M3.evaluate({...d,now:now-1}).watch?.confirmedAt,now);
+  assert.notEqual(M3.evaluate({...d,now:now+180000}).watch?.confirmedAt,now);
+ }
 });
 
 test('only three closed aligned M1 candles create an M3 and later data cannot rewrite history',()=>{

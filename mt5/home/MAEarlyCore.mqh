@@ -1,4 +1,4 @@
-// early-v2: independent closed-M1 decisions, separate from frozen P/EXIT.
+// early-v3: independent closed-M1 decisions, separate from frozen P/EXIT.
 #ifndef MA_EARLY_CORE
 #define MA_EARLY_CORE
 #include "MAFlowCore.mqh"
@@ -66,10 +66,12 @@ double MAEarlyObstacle(const MAZone &zones[],const datetime opened,const datetim
  }
  return distance;
 }
+// Legacy parameters spaceR/opposingZone are positional API compatibility only.
+// Neither missing space, a nearby pivot nor overlap can change signal strength.
 int MAEarlyGrade(const bool structureBreak,const bool sweep,const bool fastAligned,const bool m5Aligned,const bool h1Aligned,const double volumeRatio,const double bodyATR,const double spaceR,const double costRisk,const bool contextual=false,const bool opposingZone=false) {
  int grade=structureBreak||sweep||contextual||volumeRatio>=1.3?1:0;
- if(grade>=1&&fastAligned&&m5Aligned&&(volumeRatio>=1.3||bodyATR>=.8)&&spaceR>=.75&&!opposingZone) grade=2;
- if(grade==2&&h1Aligned&&(structureBreak||sweep)&&volumeRatio>=1.8&&spaceR>=1.5&&costRisk>=0&&costRisk<=.1) grade=3;
+ if(grade>=1&&fastAligned&&m5Aligned&&(volumeRatio>=1.3||bodyATR>=.8)) grade=2;
+ if(grade==2&&h1Aligned&&(structureBreak||sweep)&&volumeRatio>=1.8&&costRisk>=0&&costRisk<=.1) grade=3;
  return grade;
 }
 bool MAEarlyCanNotify(const MAEarlyEvent &e,const datetime baseline,const datetime now,const int minimum) {
@@ -149,7 +151,7 @@ void MAEarlyAnalyze(const MqlRates &c[],const MAFlowRow &rows[],const MAEarlyCon
     double localDistance=MAEarlyObstacle(zones,b.time,closed,side,b.close,60);
     if(m5Ready) {double level=side>0?m5[j5].high:m5[j5].low;double d=side*(level-b.close);if(level>0&&d>0&&(distance<0||d<distance)) distance=d;}
     if(h1Ready) {double level=side>0?h1[jh].high:h1[jh].low;double d=side*(level-b.close);if(level>0&&d>0&&(distance<0||d<distance)) distance=d;}
-    // M1 obstacles remain distinct from parent-frame obstacles; no A/S into an occupied opposing band.
+    // M1 obstacles remain distinct from parent-frame obstacles; both are annotations only.
     bool occupied=localDistance==0;
     double space=distance>=0?distance/risk:-1,costRisk=b.spread>0?b.spread*point/risk:-1;
     int grade=MAEarlyGrade(structureBreak,localSweep||parentSweep,fast,m5Aligned,h1Aligned,r.volumeRatio,bodyATR,space,costRisk,reason==3||reason==4,occupied);
@@ -176,7 +178,7 @@ bool MAEarlySelfTest() {
  if(MAEarlyGrade(false,true,false,false,false,1.1,.6,-1,-1)!=1) return false;
  if(MAEarlyGrade(true,true,true,true,true,2,1,2,.05)!=3) return false;
  if(MAEarlyGrade(true,true,true,true,true,2,1,2,-1)!=2) return false;
- if(MAEarlyGrade(true,true,true,true,true,2,1,.5,.05)!=1) return false;
+ if(MAEarlyGrade(true,true,true,true,true,2,1,.5,.05,false,true)!=3) return false;
  MAEarlyEvent e;ZeroMemory(e);e.type=1;e.grade=1;e.closed=1000;
  return !MAEarlyCanNotify(e,1000,1001,0)&&MAEarlyCanNotify(e,999,1001,1)&&!MAEarlyCanNotify(e,999,1091,0);
 }

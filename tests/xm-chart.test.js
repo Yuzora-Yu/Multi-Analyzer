@@ -44,6 +44,57 @@ test('M3 horizontal placement is the close, y anchor uses only completed bars, a
  const r=Details.describe({markers:[m],intervalMinutes:3,candles:rows(1,3),analysisAt:e.confirmedAt}).records[0];
  assert.equal(r.closeAt,e.confirmedAt);assert.match(r.meaning,/再計算/);
 });
+test('v5 price signals keep their mark and grade inside opposing bands, including drive context',()=>{
+ const e={...signal(3,'A'),trigger:'PRICE_REVERSAL',insideOpposingBand:true,obstacleSpaceR:0};
+ const [inside]=events([e],3,{rank:'A'});
+ assert.equal(inside.text,'M3 BULL A');
+ assert.match(inside.observations[0],/価格反転.*反対帯内（参考）/);
+ assert.doesNotMatch(inside.observations[0],/上位帯反転/);
+ const [drive]=events([{...e,trigger:'DISPLACEMENT',drive:true}]);
+ assert.equal(drive.text,inside.text);
+ assert.match(drive.observations[0],/M5帯内で構造突破（参考）/);
+ const [counter]=events([{...e,counterReaction:true}]);
+ assert.match(counter.observations[0],/M3の雲・M5の並びに逆行/);
+});
+const through=base+12*minute;
+const watch={confirmedAt:through,kind:'SQUEEZE',side:'FLAT',high:105,low:97,price:100};
+function withWatch(w,settings={},now=through,events=[]){
+ const source={m3:{available:true,through,events,watch:w},frames:{m1:rows(12)},m1:[]};
+ return Signals.signals({candles:rows(4,3),minutes:3,source,prefs:Signals.preferences(settings),now});
+}
+test('M3 watches are unranked current-only context, independent of selected signal grade',()=>{
+ for(const [kind,side,name] of [
+   ['SQUEEZE','FLAT','収束'],['SQUEEZE','BULL','収束↑'],['SQUEEZE','BEAR','収束↓'],
+   ['STALL','BULL','売り失速'],['STALL','BEAR','買い失速']
+ ]){
+   const [m]=withWatch({...watch,kind,side},{rank:'S'});
+   assert.equal(m.text,'M3 '+name);assert.equal(m.xmKind,'watch');
+   assert.equal(m.time*1000,through);assert.equal(m.confirmedAt,through);
+   assert.equal(m.shape,'circle');assert.equal(m.anchor,side==='BULL'?99:102);
+   assert.match(m.observations[0],/直近8本の高値 105\.00 安値 97\.00.*観察のみ/);
+   assert.doesNotMatch(m.observations[0],/BEAR|BULL|撤回境界/);
+ }
+ assert.equal(withWatch(watch,{m3:false}).length,0);
+ assert.equal(withWatch(watch,{early:false}).length,0);
+ assert.equal(withWatch(watch,{},through-1).length,0);
+ assert.equal(withWatch(watch,{},through+3*minute).length,0);
+ for(const bad of [{kind:'OTHER'},{confirmedAt:through-3*minute},{side:'UNKNOWN'},{price:110},{high:null}])
+  assert.equal(withWatch({...watch,...bad}).length,0);
+});
+test('a latest watch cannot displace a simultaneous M3 signal on a crowded chart',()=>{
+ const marks=withWatch({...watch,side:'BULL'},{},through,[signal(12)]);
+ const draw=list=>{
+  const ctx=new Proxy({measureText:t=>({width:t.length*6})},{get:(target,key)=>target[key]||(()=>{})});
+  const canvas={parentElement:{clientWidth:200,clientHeight:160},style:{},getContext:()=>ctx};
+  const chart={timeScale:()=>({logicalToCoordinate:()=>150})};
+  return Signals.paint(canvas,chart,{priceToCoordinate:()=>65},rows(4,3),list,{right:180,bottom:150});
+ };
+ const hits=draw(marks),initial=draw(marks.filter(m=>m.xmKind==='initial'));
+ assert.equal(initial.length,2);
+ assert.deepEqual(hits.filter(x=>x.description.includes('M3 BULL B')),initial);
+ const hint=hits.find(x=>x.description.includes('収束↑'));
+ assert(hint&&hint.top>=initial[1].bottom);
+});
 test('a shared larger candle never conflates A and B, nor BULL and BEAR',()=>{
  const list=[signal(3),signal(6,'A'),signal(9),signal(12,'B','BEAR')];
  const m=events(list,15);

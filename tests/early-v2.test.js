@@ -67,9 +67,9 @@ test('present-day band active/visits flags do not rewrite a past decision',()=>{
  const f=fixture();move(f,180,101.2);f.zones=[zone(f)];const a=run(f);
  f.zones[0].active=false;f.zones[0].visits=100;f.zones[0].retiredAt=start+999*60;assert.deepEqual(run(f),a);
 });
-test('A/S cannot chase into an opposing band or lack known obstacle space',()=>{
- const f=fixture();move(f,180,101.2);f.zones=[{...zone(f),side:-1,low:101,high:102}];let e=signals(f)[0];assert.equal(e.grade,1);assert(e.opposingZone);assert.equal(e.spaceR,0);
- f.zones=[];f.m5[0].high=0;f.h1[0].high=0;e=signals(f)[0];assert.equal(e.spaceR,-1);assert.equal(e.grade,1);
+test('A/S grade is unchanged by opposing bands and unknown headroom',()=>{
+ const f=fixture();move(f,180,101.2);f.zones=[{...zone(f),side:-1,low:101,high:102}];let e=signals(f)[0];assert.equal(e.grade,3);assert(e.opposingZone);assert.equal(e.spaceR,0);
+ f.zones=[];f.m5[0].high=0;f.h1[0].high=0;e=signals(f)[0];assert.equal(e.spaceR,-1);assert.equal(e.grade,3);
 });
 test('a minor M1 obstacle is distinct from the M5/H1 obstacle, without pretending they have equal importance',()=>{
  const f=fixture();move(f,180,101.2);f.zones=[{...zone(f,60),side:-1,low:101.3,high:101.5}];const e=signals(f)[0];assert.equal(e.grade,3);assert(e.localSpaceR<e.spaceR);assert(!e.opposingZone);
@@ -85,7 +85,7 @@ test('grade changes alone do not defeat duplicate suppression, but fresh context
 });
 test('all issue ranks use the same requirements and the strongest rank retains explicit spread-data requirements',()=>{
  assert.equal(E.grade(true,true,true,true,true,2,1,2,.05),3);assert.equal(E.grade(true,true,true,true,true,2,1,2,-1),2);
- assert.equal(E.grade(true,true,true,true,true,2,1,.5,.05),1);assert.equal(E.grade(true,true,true,true,true,2,1,2,.05,false,true),1);
+ assert.equal(E.grade(true,true,true,true,true,2,1,.5,.05),3);assert.equal(E.grade(true,true,true,true,true,2,1,2,.05,false,true),3);
 });
 test('native SMC generation is causal with respect to formation and retirement timestamps',()=>{
  const f=fixture(190);move(f,180,102);const a=E.zones([[f.c.slice(0,183),60,'M1']]);f.c[185].low=98;

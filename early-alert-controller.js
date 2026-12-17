@@ -2,7 +2,7 @@
 (function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?require('./early-alert-view.js'):root.MultiAnalyzerEarlyView,node?require('./market-feed.js'):root.MultiAnalyzerFeed);
  if(node)module.exports=api;else root.MultiAnalyzerEarlyController=api;})(globalThis,function(View,Feed){
  'use strict';
- const SOURCE='BYBIT:XAUUSDT:linear',STORAGE_KEY='multiAnalyzerEarly.v2.BYBIT.XAUUSDT',MAX_RECEIPTS=512,
+ const SOURCE='BYBIT:XAUUSDT:linear',STORAGE_KEY='multiAnalyzerEarly.v3.BYBIT.XAUUSDT',MAX_RECEIPTS=512,
   META_URL='https://api.bybit.com/v5/market/instruments-info?category=linear&symbol=XAUUSDT';
  function pointFrom(raw){const list=raw?.result?.list,match=Array.isArray(list)?list.filter(x=>x.symbol==='XAUUSDT'):[],point=Number(match[0]?.priceFilter?.tickSize);
   if(raw?.retCode!==0||raw.result.category!=='linear'||match.length!==1||match[0].status!=='Trading'||!(point>0&&Number.isFinite(point)))throw Error('EARLY_INSTRUMENT_SPEC_UNAVAILABLE');return point;}

@@ -13,12 +13,12 @@ function body(source,name){const re=new RegExp('(?:void|int|string|bool|double) 
 function js(s){return s.replace(/\b(?:string|int|double|bool|datetime|MAEarlyEvent) (\w+)\[\]=\{([^;]*?)\};/g,'let $1=[$2];').replace(/\b(?:string|int|double) (\w+)\[\];/g,'let $1=[];').replace(/\b(?:const\s+)?(?:int|string|double|bool|datetime|color|MAEarlyEvent|MAEarlyWaveLabel|MAFlowRow)\s+/g,'let ').replace(/\((?:int|double|ENUM_TIMEFRAMES)\)/g,'');}
 function ui(width=828){const objects=new Map(),calls=[];const c=vm.createContext({objects,calls,prefix:'test_',settingsOpen:false,showDetails:false,showBands:true,showBB:true,showRibbon:true,showSignals:true,showCloud:true,showRetired:true,showAllZoneFrames:false,showZoneLabels:true,showPDisplayTrace:true,showSessionProfile:true,showMorning:true,showDayMap:false,showEarly:true,earlyNotify:true,earlyDirty:true,EarlyMinimumDisplayRank:1,EarlyDisplayCount:16,_Symbol:'GOLD',PERIOD_M1:1,OBJ_PERIOD_M1:1,_Period:1,MA_EARLY_WAVE_ACTIVE:0,_Point:.01,key:'same-settings',panelText:'',
  EarlyMode:0,MA_EARLY_CLASSIC:0,MA_EARLY_M3_KEEP:1,MA_EARLY_DUAL:2,MA_EARLY_M3_ONLY:3,CompactM1Cautions:false,ShowM3Structure:true,dualSteps:[],
- ShowM3Details:false,ShowM3Holds:false,dualHolds:[],
+ ShowM3Watch:true,M3ReviewPopupsOnly:false,dualWatch:[],ShowM3Details:false,ShowM3Holds:false,dualHolds:[],
  ShowM3Warnings:true,dualWarnings:[],M3WarningLabel:side=>side>0?'M3 BULL A!':'M3 BEAR A!',
  ShowM3Recovery:false,NotifyM3Recovery:false,dualRecoveries:[],
  M3FocusOnly:false,M3FocusBreakoutPopup:true,dualFocus:[],
  dualWritable:true,earlyStoreOK:true,earlyLease:1,INVALID_HANDLE:-1,dualCloud:0,dualAlignment:0,earlyQuality:'M1 pending',dualQuality:'M3 pending',
- earlyReady:true,dualReady:true,dualClosed:360,earlyProcessed:360,EarlyMinimumNoticeRank:2,M3MinimumNoticeRank:1,dualMain:[],dualMainFacts:[],dualM3:[],MADualCaution:()=>1,dualFastFacts:[],MADualLabel:x=>x===5?"押し戻りから再始動":"上位帯反転",earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
+ earlyReady:true,dualReady:true,dualClosed:360,earlyProcessed:360,EarlyMinimumNoticeRank:2,M3MinimumNoticeRank:1,dualMain:[],dualMainFacts:[],dualM3:[],MADualCaution:()=>0,dualFastFacts:[],MADualLabel:x=>x===5?"押し戻りから再始動":"上位帯反転",earlyWaveLabels:[{eventIndex:0,ending:0}],earlyCountertrend:[],showCountertrendEarly:false,PaintEarlyWithdrawal:()=>{},EarlyRangeTip:()=>'',EarlyWaveProgress:()=>'',
  earlyEvents:[{type:1,grade:2,side:1,episode:100,closed:160,source:100,price:4000,atrBefore:1}],
  showEnvironment:false,showWeakZones:false,zonePathText:'',homeLive:true,environmentFrames:[300,900,3600,14400,86400],environmentRows:Array.from({length:5},()=>({closedAt:0,cloud:0,structure:0})),
  priceAlertOpen:false,priceAlertNote:'',priceAlertLevel:0,priceAlertKey:'manual-price',liveQuote:3609.71,quoteFresh:true,_Digits:2,
@@ -100,13 +100,13 @@ test('dual keeps a single M1 marker and identifies its role and closed M3 enviro
  assert.equal([...c.objects.values()].filter(x=>x.type==='text-marker').length,1);
  c._Period=3;c.PaintEarly(true);assert(!c.objects.has('test_early.dot0'));
 });
-test('M3 with original M1 keeps the exact signal, reducing a caution to a compact dot',()=>{
+test('M1 obstacles do not mute a signal, including with compact repeat display',()=>{
  const c=ui();c.EarlyMode=1;c.CompactM1Cautions=true;c.settingsOpen=true;c.Controls();
  assert.equal(c.objects.get('test_early').text,'M1＋M3');assert.equal(c.objects.get('test_earlyNotify').text,'M3通知');
  Object.assign(c.earlyEvents[0],{grade:1,spaceR:.2});
  const original=JSON.stringify(c.earlyEvents);c.PaintEarly(true);
  const m=c.objects.get('test_early.dot0');
- assert.equal(m.text,'●');assert.equal(m.OBJPROP_FONTSIZE,6);assert.match(m.tooltip,/従来M1表示専用.*上位余地不足/);
+ assert.equal(m.text,'▲');assert.equal(m.OBJPROP_FONTSIZE,8);assert.match(m.tooltip,/従来M1表示専用.*上位余地 0.20R/);
  assert.equal(JSON.stringify(c.earlyEvents),original);
 });
 function m3Ui(side=1) {
@@ -218,10 +218,10 @@ test('M3 counter reactions and M5 overlaps remain distinct in compact, detailed 
   const before=JSON.stringify([c.dualMain,c.dualMainFacts]);
   c.PaintEarly(true);
   assert.equal(mark(180).text,base);assert.equal(mark(1980).text,base+' 逆行');
-  assert.match(mark(1980).tooltip,/逆行・回復未確認/);
-  assert.match(mark(1980).tooltip,side>0?/EMA21.*直前3本の高値/:/EMA21.*直前3本の安値/);
+  assert.match(mark(1980).tooltip,/逆行・M3雲とM5に逆行/);
+  assert.match(mark(1980).tooltip,/確定M3雲とM5 EMAの両方に逆行/);
   assert.equal(mark(2880).text,base+' M5帯内');assert.match(mark(2880).tooltip,/M5反対帯内/);
-  assert.match(mark(2880).tooltip,/次の障害 1.50 ATR.*B限定/);assert.match(c.DualStatusText(),/B M5帯内/);
+  assert.match(mark(2880).tooltip,/次の障害 1.50 ATR.*参考/);assert.match(c.DualStatusText(),/B M5帯内/);
   assert.equal(c.objects.get('test_early.dot0').text,side>0?'▲':'▼');
   c.ShowM3Details=true;c.PaintEarly(true);
   assert.equal(mark(1980).text,base+' 逆行 反');assert.equal(mark(2880).text,base+' M5帯内 抜');
@@ -621,7 +621,7 @@ test('M3 structure turns have their own muted marker at confirmation, independen
  c.ShowM3Structure=false;assert(!mark());assert.equal(c.DualStructureStatus(),'');
  assert.match(c.objects.get('test_early.m3.360').tooltip,/境界はM3の直前8本/);
  c.dualMainFacts[0].breakoutPriority=false;c.dualMainFacts[0].counterReaction=true;
- mark();assert.match(c.objects.get('test_early.m3.360').tooltip,/逆行反応/);
+ mark();assert.match(c.objects.get('test_early.m3.360').tooltip,/M5 EMAの両方に逆行/);
 });
 
 test('notice lock and recovery stay visible with collapsed info, without toggling alerts or hiding markers',()=>{
@@ -635,4 +635,18 @@ test('notice lock and recovery stay visible with collapsed info, without togglin
  c.dualWritable=true;c.PaintEarly(true);assert(!tag().text.includes('!'));assert.equal(btn().text,'M3通知');
  c.earlyNotify=false;c.earlyLease=-1;c.earlyStoreOK=false;c.PaintEarly(true);
  assert(!tag().text.includes('!'));assert.equal(btn().on,false);assert(!c.calls.length);
+});
+
+test('M3 watch is a separate caption and clears on the next non-watch close, focus mode or hide',()=>{
+ for(const [kind,side,label] of [[1,1,'売り失速'],[1,-1,'買い失速'],[2,1,'収束↑'],[2,-1,'収束↓'],[2,0,'収束']]){
+  const c=m3Ui(),id='test_early.watch3.360';
+  c.dualWatch=[{closed:360,price:4000,low:3997,high:4002,kind,side}];
+  c.PaintEarly(true);assert(!c.objects.has(id));assert(c.objects.has('test_early.m3.360'));
+  c.dualMain=[];c.dualMainFacts=[];
+  c.PaintEarly(true);assert.equal(c.objects.get(id).text,'M3 '+label);
+  assert.match(c.objects.get(id).tooltip,/観察のみ.*通知なし/);
+  c.ShowM3Watch=false;c.PaintEarly(true);assert(!c.objects.has(id));
+  c.ShowM3Watch=true;c.M3FocusOnly=true;c.PaintEarly(true);assert(!c.objects.has(id));
+  c.M3FocusOnly=false;c.dualClosed=540;c.PaintEarly(true);assert(!c.objects.has(id));
+ }
 });

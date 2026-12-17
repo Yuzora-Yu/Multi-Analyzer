@@ -2,7 +2,7 @@
 // One explicitly supplied local export, no terminal access. Offset is for the
 // broker's wall clock on the observation date, including any DST adjustment.
 const {readFileSync} = require('node:fs');
-const {confirmedSwings} = require('../strategy-core.js');
+const {confirmedSwings, ema} = require('../strategy-core.js');
 
 const frames = {D1:86400, H4:14400, H1:3600, M15:900, M5:300, M1:60};
 const groups = ['大局', '日中', '直近'];
@@ -75,12 +75,12 @@ function cloudCounts(data, rows) {
   })];
 }
 
-function vwap(data, m1) {
+function vwap(data, m1, through = m1?.end) {
   if (!m1) return null;
   const day = dayOf(data.exportedServerTime);
-  const bars = m1.bars.filter(b => b.time >= day);
+  const bars = m1.bars.filter(b => b.time >= day && b.time + 60 <= through);
   const starts = (data.sessions ?? []).filter(s => s.weekday === weekday(day)).map(s => s.startSeconds);
-  if (!bars.length || bars[0].time - day > (starts.length ? Math.min(...starts) : 0)) return null;
+  if (!bars.length || bars.at(-1).time + 60 !== through || bars[0].time - day > (starts.length ? Math.min(...starts) : 0)) return null;
   let volume = 0, weighted = 0;
   for (const [i,b] of bars.entries()) {
     if (!Number.isSafeInteger(b.tickVolume) || b.tickVolume <= 0 || (i && b.time !== bars[i-1].time + 60)) return null;
@@ -88,6 +88,106 @@ function vwap(data, m1) {
     weighted += b.tickVolume * (b.high + b.low + b.close) / 3;
   }
   return weighted / volume;
+}
+
+// Native, closed prices first. Compare each of the last eight closes only with
+// levels known before it. A later return through that level is a separate fact.
+function m3Prices(data, m1, time, price) {
+  const early = data.earlyAlerts, dual = early?.dual;
+  if (!dual) return []; // Legacy exports don't record native M3 candles.
+  const end = dual.m3CutoffServerTime, unknown = ['', 'M3価格｜未確認（確定履歴・時刻を確認）'];
+  if (early.available !== true || dual.m3Available !== true || !Array.isArray(dual.m3Candles)
+      || !fresh(data,end,180) || data.exportedServerTime-end >= 180
+      || !fresh(data,early.sourceCutoffServerTime,60) || early.sourceCutoffServerTime < end) return unknown;
+  const bars = dual.m3Candles.filter(b => b?.time + 180 <= end);
+  const n = bars.length;
+  if (n < 16 || bars.at(-1).time+180 !== end || bars.some((b,i) =>
+    !Number.isSafeInteger(b.time) || b.time <= 0 || b.time % 180 || b.confirmed === false
+    || ![b.open,b.high,b.low,b.close].every(Number.isFinite)
+    || b.low <= 0 || b.low > Math.min(b.open,b.close) || b.high < Math.max(b.open,b.close)
+    || (i && b.time < bars[i-1].time+180)
+    || (i > n-16 && b.time !== bars[i-1].time+180))) return unknown;
+
+  const closes = bars.map(b => b.close), last = closes.at(-1);
+  const [fast,mid,slow,base] = [5,13,21,144].map(p => ema(closes,p));
+  // A session closure can precede the observation window. Don't interpolate
+  // across a missing scheduled close when rebuilding the short-term averages.
+  const gap = bars.some((b,i) => i && i > n-(144+7) && missingClose(bars[i-1].time+180,b.time,data.sessions ?? []));
+  const cloud = i => gap || base[i] == null ? null : Math.sign(fast[i]-base[i]);
+  const relative = (close,at) => at == null ? '未確認' : close>at ? '上' : close<at ? '下' : '同値';
+  const high = xs => Math.max(...xs.map(b=>b.high)), low = xs => Math.min(...xs.map(b=>b.low));
+  const prev = bars.slice(-6,-3), recent = bars.slice(-3);
+  const avg = vwap(data,m1,end);
+  const lines = ['', `M3価格｜${time(end)} 終値${price(last)}　雲${arrow(cloud(n-1))}　同時点VWAP${avg == null ? '未確認' : price(avg)+'（終値は'+relative(last,avg)+'）'}` +
+    `　直近3本と前3本の高値${arrow(Math.sign(high(recent)-high(prev)))} 安値${arrow(Math.sign(low(recent)-low(prev)))}`];
+  const moves = [];
+  for (let i=n-8;i<n;i++) {
+    const range = bars.slice(i-8,i), back = range.slice(-3), close = closes[i];
+    const up = close > high(back);
+    if (!up && close >= low(back)) continue;
+    const dir = up ? 1 : -1, extreme = up ? high : low;
+    const beyond = level => dir*(close-level)>0;
+    const breakout = beyond(extreme(range));
+    const resumed = !gap && slow[i] != null && beyond(fast[i]) && dir*(fast[i]-mid[i])>0 && dir*(mid[i]-slow[i])>0
+      && back.some((b,j) => b.low <= mid[i-3+j] && b.high >= mid[i-3+j]);
+    if (!breakout && !resumed) continue;
+    const level = extreme(breakout ? range : back), closed = bars[i].time+180;
+    const at = vwap(data,m1,closed);
+    const status = i===n-1 ? '今回' : (last-level)*dir<=0 ? '維持できず' :
+      closes.slice(i+1).every(x => (x-level)*dir>0) ? '終値維持' : '再突破';
+    moves.push({dir, text:`${time(closed)} ${price(close)} ${resumed ? (up?'押し後':'戻り後') : ''}${breakout?8:3}本${up?'高':'安'}${price(level)}${arrow(dir)}` +
+      `（雲${arrow(cloud(i))} VWAP${relative(close,at)}・${status}）`});
+  }
+  for (const dir of [1,-1]) {
+    const items = moves.filter(x=>x.dir===dir).slice(-2);
+    if (items.length) lines.push(`- ${dir>0?'上':'下'}方向の終値突破（直近8本中、最新2件まで）　${items.map(x=>x.text).join(' ／ ')}`);
+  }
+  const obs=dual.m3Watch;
+  if (obs?.spec==='m3-watch-v1' && obs.isEntry===false && Array.isArray(obs.recent)) {
+    const list=obs.recent.filter(w=>{
+      const i=n-1-(end-w?.confirmedServerTime)/180;
+      if (!Number.isInteger(i) || i<n-10 || i>=n || w.current!==(i===n-1) ||
+          (w.kind!=='SQUEEZE' && w.kind!=='STALL') || !['BULL','BEAR','FLAT'].includes(w.side) ||
+          (w.kind==='STALL' && w.side==='FLAT') || w.price!==closes[i]) return false;
+      const prior=bars.slice(i-7,i+1);
+      return prior.length===8 && prior.at(-1).time-prior[0].time===7*180 &&
+        w.low===Math.min(...prior.map(b=>b.low)) && w.high===Math.max(...prior.map(b=>b.high));
+    }).sort((a,b)=>a.confirmedServerTime-b.confirmedServerTime);
+    if(list.length) lines.push('M3観察｜'+list.slice(-2).map(w=>{
+      const label=w.kind==='STALL'?(w.side==='BULL'?'売り失速':'買い失速'):
+        '収束'+(w.side==='BULL'?'↑':w.side==='BEAR'?'↓':'');
+      return time(w.confirmedServerTime)+' '+label+' '+price(w.low)+'〜'+price(w.high)+(w.current?'（今回）':'（過去）');
+    }).join(' ／ ')+'　観察のみ');
+  }
+  return [...lines, ...m3Comparison(dual.m3Events,bars,end,time,price,cloud(n-1))];
+}
+
+// Compare only the latest still-open reconstructed episode. Do not include the
+// signal candle's high/low or treat a quote, exit or receipt as another entry.
+function m3Comparison(events, bars, end, time, price, ribbon) {
+  if (!Array.isArray(events)) return [];
+  const live = new Map();
+  for (const e of events) {
+    if (!Number.isSafeInteger(e?.confirmedServerTime) || e.confirmedServerTime>end) continue;
+    const key = e.episodeConfirmedServerTime;
+    if (e.event==='SIGNAL' && key===e.confirmedServerTime) live.set(key,e);
+    else if (e.event!=='LEGACY_UPGRADE') live.delete(key);
+  }
+  const e = live.get(Math.max(...live.keys()));
+  if (!e || !['BULL','BEAR'].includes(e.side) || !['C','B','A','S'].includes(e.rank)) return [];
+  const entry = e.confirmedServerTime, dir = e.side==='BULL' ? 1 : -1;
+  const i = bars.findIndex(b=>b.time+180===entry);
+  if (i<0 || bars[i].close!==e.price || end-entry>3600) return ['M3履歴照合｜時刻・価格の整合を確認できず保留'];
+  const label = `M3再構築履歴｜直近の未終了 ${time(entry)} ${e.side} ${e.rank} ${price(e.price)}` +
+    (ribbon === -dir ? '（現在のM3雲と逆）' : '')+
+    (e.alreadyRunning===true?'　既に3本以上進行・追随注意':e.reconsider===e.side ?
+      (dir>0?'　戻り売りを再評価・押し目買い候補':'　押し目買いを再評価・戻り売り候補'):'');
+  if (entry===end) return [label+'　点灯後の確定M3なし'];
+  const after = bars.slice(i+1);
+  if (after.length*180 !== end-entry) return ['M3履歴照合｜欠測のため保留'];
+  const moves = after.flatMap(b=>[dir*(b.high-e.price),dir*(b.low-e.price)]);
+  const net = dir*(after.at(-1).close-e.price);
+  return [`${label}　以後${after.length}本の最大順行${price(Math.max(0,...moves))} 逆行${price(-Math.min(0,...moves))} 終値で${net===0?'同値':(net<0?'逆行':'順行')+price(Math.abs(net))}`];
 }
 
 function render(data, offset) {
@@ -100,6 +200,7 @@ function render(data, offset) {
   }
   const now = data.exportedServerTime;
   const jst = t => new Date(1000*(t + (9-offset)*3600)).toISOString().slice(0,19).replace('T',' ');
+  const time = t => jst(t).slice(dayOf(t+(9-offset)*3600) === dayOf(now+(9-offset)*3600) ? 11 : 5,16);
   const price = n => n.toFixed(Number.isInteger(data.digits) && data.digits >= 0 && data.digits <= 8 ? data.digits : 2);
   const keyList = Object.keys(frames);
   const rows = Object.fromEntries(keyList.map(k => [k,snapshotFrame(data,k)]));
@@ -118,7 +219,7 @@ function render(data, offset) {
     const r = rows[key];
     const prefix = `| ${i%2 ? '' : groups[i/2]} | **${key}** |`;
     if (!r) return lines.push(prefix+' 未確認 | — | — | — | — |');
-    const closed = jst(r.end).slice(dayOf(r.end+(9-offset)*3600) === dayOf(now+(9-offset)*3600) ? 11 : 5,16);
+    const closed = time(r.end);
     lines.push(`${prefix} ${closed} | ${arrow(r.bar.ribbon)} | ${arrow(r.high)} | ${arrow(r.low)} | ${r.bar.direction === 0 ? '未定' : arrow(r.bar.direction)} |`);
   });
   lines.push('', '高値・安値は直近2点の確定スイング比較。P計算方向は保存範囲での再計算値で、Pの発生とは別です。');
@@ -130,6 +231,7 @@ function render(data, offset) {
     const generation = Number.isSafeInteger(h.generation) && h.generation>0 ? '（復旧後の新系列 #'+h.generation+'）' : '';
     lines.push(`\n**${h.frame}保持方向**　${usable ? (h.direction === 0 ? '未定' : arrow(h.direction))+generation : '⚠ 保留（'+issue+'）'}`);
   }
+  lines.push(...m3Prices(data,rows.M1,time,price));
   return lines.join('\n');
 }
 

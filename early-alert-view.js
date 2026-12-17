@@ -2,7 +2,7 @@
 (function(root,factory){const node=typeof module==='object'&&module.exports,api=factory(node?require('./early-alert-core.js'):root.MultiAnalyzerEarly,node?require('./strategy-core.js'):root.MultiAnalyzerCore);
  if(node)module.exports=api;else root.MultiAnalyzerEarlyView=api;})(globalThis,function(Early,Core){
  'use strict';
- const VERSION='early-observation-view-v2',KINDS=Object.freeze({1:'SIGNAL',2:'LEGACY_UPGRADE',3:'INVALIDATED',4:'OPPOSITE',5:'EXPIRED',6:'GAPPED',7:'DIRECTIONAL_EXIT'}),
+ const VERSION='early-observation-view-v3',KINDS=Object.freeze({1:'SIGNAL',2:'LEGACY_UPGRADE',3:'INVALIDATED',4:'OPPOSITE',5:'EXPIRED',6:'GAPPED',7:'DIRECTIONAL_EXIT'}),
   keys=['source','closed','episode','side','grade','type','reason','price','boundary','reference','atrBefore','bodyATR','closePosition','volumeRatio','spaceR','sweep','structureBreak','m5Aligned','h1Aligned','cloudContext','cloudChanged','zoneContext','zoneFormed','zoneSeconds','zoneLow','zoneHigh','opposingZone','localSpaceR'];
  function checked(list,seconds,now,basis){
   if(!Array.isArray(list))throw Error('EARLY_FRAME_REQUIRED');const result=[];let last=0;

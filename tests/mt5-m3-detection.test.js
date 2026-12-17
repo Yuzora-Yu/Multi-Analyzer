@@ -16,6 +16,13 @@ test('comparison includes released repeats, lost successes and missing outcomes 
  const short=compare({v3,v4},bars,.01,480,3000);
  assert.equal(short.before.bull.v3.m5.missing,1);
  assert.equal(short.before.bull.v3.m5.positive,0);
+ const v5=[e,{...v4[0],grade:2},v4[2]];
+ const updated=compare({v3,v4,v5},bars,.01,1800,3000);
+ assert.deepEqual(updated.before.bull.removed,before.bull.removed);
+ assert.equal(updated.before.bull.v5VsV4.added.events,1);
+ assert.equal(updated.before.bear.v5VsV4.removed.events,1);
+ assert.equal(updated.before.bear.v5VsV4.rankChanged.aOrHigher,1);
+ assert.equal(updated.reserved.bull.v5VsV4.rankChanged.events,0);
 });
 
 // Coordinates in pre-decision ATR units. Mirror the entire market, not just the signal.
@@ -49,9 +56,9 @@ function reversal(side){
  return f;
 }
 
-test('M3 M5-band drive is a B at the actual close for either breakout, with original obstacle and boundary intact',()=>{
+test('M3 M5-band drive preserves the v4 obstacle and price at the actual close without capping v5 strength',()=>{
  for(const side of [1,-1])for(const setup of [1,4]){
-  const c=load(),f=market(side);
+  const c=load('v4'),f=market(side);
   if(setup===4)Object.assign(f.bars[2],{open:f.p(-2),[f.back]:f.p(-3)});
   assert.deepEqual(run(c,f,closed-1).events,[]);
   const before=structuredClone(f.zones),a=run(c,f);
@@ -68,6 +75,16 @@ test('M3 M5-band drive is a B at the actual close for either breakout, with orig
   assert.deepEqual(f.zones,before);
   c.dualClosed=closed;assert(c.DualEligible(a.events,0,180,closed+1));
   c.M3MinimumNoticeRank=2;assert(!c.DualEligible(a.events,0,180,closed+1));
+  const current=load(),next=run(current,f);
+  assert.equal(next.events.length,1);assert.equal(next.events[0].grade,3);
+  assert.equal(next.facts[0].setup,setup);assert.equal(next.facts[0].drive,true);
+  for(const key of ['closed','episode','boundary','price','spaceR','opposingZone'])
+   assert.equal(next.events[0][key],e[key]);
+  const updated=JSON.parse(current.DualEventJson(next.events[0],next.facts[0],180));
+  assert.equal(updated.rank,'S');assert.equal(updated.insideOpposingBand,true);
+  assert.equal(updated.obstacleSpaceR,0);assert.equal(updated.m5OverlapBreak,true);
+  current.dualClosed=closed;current.M3MinimumNoticeRank=3;
+  assert(current.DualEligible(next.events,0,180,closed+1));
   Object.assign(f.bars[11],{close:150,high:150,low:50});
   f.m5.push({...f.m5[0],closed:closed+120,alignment:-side});
   f.h1.push({...f.h1[0],closed:start+3600,[f.front]:f.p(1.25)});
@@ -75,16 +92,20 @@ test('M3 M5-band drive is a B at the actual close for either breakout, with orig
   f.zones.push({...f.zone(900,.8,1.2),formed:closed+1});
   f.m1.push({time:closed});f.vwap.push(e.price);
   assert.deepEqual(run(c,f),a);
+  assert.deepEqual(run(current,f),next);
   f.bars[11].close=f.p(-4);
   const later=run(c,f,closed+180);
   assert.deepEqual(later.events.map(x=>x.type),[1,3]);
   assert.deepEqual(later.events[0],e);assert.equal(later.facts[1].drive,true);
   for(const key of ['episode','boundary','grade','opposingZone','spaceR'])assert.equal(later.events[1][key],e[key]);
+  const ended=run(current,f,closed+180);
+  assert.deepEqual(ended.events.map(x=>x.type),[1,3]);
+  for(const key of ['episode','boundary','grade','opposingZone','spaceR'])assert.equal(ended.events[1][key],next.events[0][key]);
  }
 });
 
-test('drive requires closed context, a structural break, momentum and direction on both sides',()=>{
- const c=load();
+test('v4 drive and its v5 annotation require closed context, a structural break, momentum and direction on both sides',()=>{
+ const c=load('v4'),current=load();
  for(const side of [1,-1]){
   const cases={
    unavailable:f=>f.parentsFrom=0,lateHistory:f=>f.parentsFrom=closed+1,
@@ -104,12 +125,15 @@ test('drive requires closed context, a structural break, momentum and direction 
   for(const [why,mutate] of Object.entries(cases)){
    const f=market(side);mutate(f);
    assert.deepEqual(run(c,f),{events:[],facts:[],holds:[]},why+' side '+side);
+   const v5=run(current,f);
+   assert(!v5.facts.some(x=>x.drive),why+' side '+side);
+   if(['missingM3','exit','noTicks','gap'].includes(why))assert.deepEqual(v5.events,[]);
   }
  }
 });
 
-test('drive uses pre-bar ATR for independent M5, higher zone and pivot clearance, including exact thresholds',()=>{
- const c=load();
+test('drive annotation uses v4 pre-bar ATR for M5, higher zones and pivots without vetoing v5 signals',()=>{
+ const c=load('v4'),current=load();
  for(const side of [1,-1]){
   const atLimit=()=>{
    const f=market(side,2);
@@ -121,6 +145,8 @@ test('drive uses pre-bar ATR for independent M5, higher zone and pivot clearance
   };
   const accepted=run(c,atLimit()).facts[0];
   assert.equal(accepted?.drive,true);assert.equal(accepted.nextObstacleATR,.5);
+  const baseline=run(current,atLimit());
+  assert.equal(baseline.facts[0].drive,true);assert.equal(baseline.facts[0].nextObstacleATR,.5);
   const cases={
    missing:f=>f.zones.splice(1,1),behind:f=>f.zones[1]=f.zone(900,-1,0),
    future:f=>f.zones[1].formed=closed+1,retired:f=>f.zones[1].retiredAt=closed,
@@ -132,12 +158,15 @@ test('drive uses pre-bar ATR for independent M5, higher zone and pivot clearance
   for(const [why,mutate] of Object.entries(cases)){
    const f=atLimit();mutate(f);
    assert.deepEqual(run(c,f).events,[],why+' side '+side);
+   const next=run(current,f);
+   assert.deepEqual(next.events,baseline.events,why+' side '+side);
+   assert(!next.facts[0].drive,why+' side '+side);
   }
  }
 });
 
-test('the exception cannot bypass ordinary rank, turn non-breakouts into drives or treat a nearby M5 as occupied',()=>{
- const c=load();
+test('the v4 exception cannot bypass ordinary rank, turn non-breakouts into drives or treat a nearby M5 as occupied',()=>{
+ const c=load('v4');
  for(const side of [1,-1]){
   const f=market(side);f.zones[0].retiredAt=closed;f.parentsFrom=0;
   const a=run(c,f);assert.equal(a.events[0]?.grade,3);assert(!a.facts[0].drive);
@@ -154,10 +183,10 @@ test('the exception cannot bypass ordinary rank, turn non-breakouts into drives 
  }
 });
 
-test('a drive is limited to one per leg and a twelve-minute interval, without blocking a normal break',()=>{
- const c=load();
+test('the v4 per-leg and twelve-minute drive filter applies only to the v5 annotation',()=>{
+ const c=load('v4'),current=load();
  for(const side of [1,-1]){
-  function repeat(after,newLeg,retire){
+  function repeat(after,newLeg,retire,ctx=c){
    const f=market(side),end=closed+after*180;
    f.zones[0]={...f.zone(300,.75,2.25),retiredAt:retire?end:0};
    f.bars.length=f.rows.length=f.steps.length=11;
@@ -169,12 +198,17 @@ test('a drive is limited to one per leg and a twelve-minute interval, without bl
    }
    f.m1.push({time:end-60});f.vwap.push(100);
    f.m3.push({...f.m3[0],closed:end});f.m5.push({...f.m5[0],closed:end-end%300});
-   return run(c,f,end);
+   return run(ctx,f,end);
   }
   assert.equal(repeat(4,false,false).events.length,1);
   assert.equal(repeat(3,true,false).events.length,1);
   assert.deepEqual(repeat(4,true,false).events.map(e=>e.closed),[closed,closed+720]);
   assert.deepEqual(repeat(4,false,true).facts.map(x=>!!x.drive),[true,false]);
+  for(const [n,leg,retire,marked] of [[4,false,false,false],[3,true,false,false],[4,true,false,true],[4,false,true,false]]){
+   const next=repeat(n,leg,retire,current);
+   assert.deepEqual(next.events.map(e=>e.closed),[closed,closed+n*180]);
+   assert.deepEqual(next.facts.map(x=>!!x.drive),[true,marked]);
+  }
  }
 });
 
@@ -191,14 +225,15 @@ test('a normal M1 comparison signal stays independent of the M3 quality rules',(
 });
 
 test('VWAP proximity cannot veto strong M3 breaks or reversals in either direction',()=>{
- const c=load();
+ const c=load(),legacy=load('v4');
  for(const side of [1,-1])for(const create of [ordinary,reversal]){
   const f=create(side);
-  for(const delta of [-.25,0,.25]){
-   f.vwap[0]=f.p(1+delta);assert.equal(run(c,f).events.length,1);
-  }
-  for(const value of [0,f.p(.74),f.p(1.26)]){
-   f.vwap[0]=value;assert.equal(run(c,f).events.length,1);
+  // Feed v5 an actual prior downswing/upswing instead of relying on a parent zone.
+  if(create===reversal)f.bars[5][f.front]=f.p(3);
+  for(const value of [f.p(.75),f.p(1),f.p(1.25),0,f.p(.74),f.p(1.26)]){
+   f.vwap[0]=value;
+   assert.deepEqual(run(legacy,f).facts.map(q=>q.setup),[create===reversal?2:1]);
+   assert.deepEqual(run(c,f).facts.map(q=>q.setup),[create===reversal?6:1]);
   }
  }
  for(const side of [1,-1]){
@@ -207,8 +242,8 @@ test('VWAP proximity cannot veto strong M3 breaks or reversals in either directi
  }
 });
 
-test('unsupported single-bar signals need an 80% close regardless of VWAP distance or the M3 cloud alone',()=>{
- const c=load();
+test('v4 unsupported single-bar signals needed an 80% close regardless of VWAP distance or the M3 cloud alone',()=>{
+ const c=load('v4');
  for(const side of [1,-1]){
   const f=reversal(side);
   Object.assign(f.bars[10],f.range(0,1.25)); // 1 / 1.25 = 80%
@@ -228,7 +263,7 @@ test('unsupported single-bar signals need an 80% close regardless of VWAP distan
 });
 
 test('a weak unsupported break does not consume the next valid same-direction opportunity',()=>{
- const c=load();
+ const c=load(),legacy=load('v4');
  for(const side of [1,-1]){
   const f=ordinary(side);
   f.m5[0].alignment=-side;f.m3[0][f.front]=f.p(2);
@@ -238,6 +273,9 @@ test('a weak unsupported break does not consume the next valid same-direction op
   Object.assign(f.rows[11],{e5:f.p(1.125),e13:f.p(.875),e21:f.p(.625)});
   f.m3.push({...f.m3[0],closed:closed+180});
   f.m5.push({...f.m5[0],closed:closed+120});
+  assert.deepEqual(run(legacy,f,closed+180).events.map(e=>e.closed),[closed+180]);
+  assert.deepEqual(run(c,f,closed+180).events,[]); // v5 needs a substantial body.
+  Object.assign(f.bars[11],{close:f.p(1.875),...f.range(.875,2)});
   assert.deepEqual(run(c,f,closed+180).events.map(e=>e.closed),[closed+180]);
  }
 });
