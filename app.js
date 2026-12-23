@@ -902,7 +902,15 @@
     try {
       const records=C.refresh(a,state.instrumentId,{allowed:Feed.collectionPolicy(state.instrumentId).allowed&&!snapshotHealth()?.blocked});
       box.hidden=!records.length;
-      box.innerHTML='<h3>前回固定したチェックポイント</h3>'+records.map(c=>'<section>'+C.describe(c).map(t=>`<p>${esc(t)}</p>`).join('')+`<button type="button" data-checkpoint-remove="${esc(c.id)}">この追跡を解除</button></section>`).join('');
+      const expanded=new Set(Array.from(box.querySelectorAll('details[data-checkpoint][open]'),el=>el.dataset.checkpoint));
+      const paragraph=text=>`<p>${esc(text)}</p>`;
+      box.innerHTML='<h3>前回固定したチェックポイント</h3>'+records.map(c=>{
+        const {heading,visible,detail}=C.describe(c,{grouped:true});
+        return '<section>'+paragraph(heading)+visible.map(paragraph).join('')+
+          `<details data-checkpoint="${esc(c.id)}"${expanded.has(c.id)?' open':''}><summary>固定条件と判定の記録</summary>`+
+          detail.map(paragraph).join('')+'</details>'+
+          `<button type="button" data-checkpoint-remove="${esc(c.id)}">この追跡を解除</button></section>`;
+      }).join('');
     } catch(e) { box.hidden=false;box.textContent='追跡保存を更新できません：'+e.message; }
   }
 

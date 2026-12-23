@@ -225,7 +225,8 @@
     const dayMapModule=globalThis.MultiAnalyzerDayMap;
     const dayInput={...a.signal,exec:extraFrames.find(f=>f?.intervalMinutes===5)||a.signal.exec};
     const dayMap=dayMapModule?dayMapModule.observe(dayMapModule.build(dayInput,{asset:a.asset,now,mode:archived?'archive':'live',health:a.health}),dayInput,Math.min(now,a.signal.generatedAt)):null;
-    const priceResponse=globalThis.MultiAnalyzerResponse?.describe(a.signal,{asset:a.asset,now,mode:archived?'archive':'live',health:a.health})||null;
+    const priceResponse=globalThis.MultiAnalyzerResponse?.describe(a.signal,{asset:a.asset,now,mode:archived?'archive':'live',health:a.health,
+      extraFrames:archived?[]:extraFrames.filter(f=>[1,5].includes(f?.intervalMinutes))})||null;
     return {basis:'Bybit元市場価格。端末の固定帯は保存時の換算を別記。',marketBrief,dayMap,reversalContext,priceResponse,trendContext:globalThis.MultiAnalyzerTrendContext?.describe(a.signal,{asset:a.asset})||null,zones,checkpoints,checkpointText:checkpoints.flatMap(c=>C.describe(c)),note:archived?'過去判定に現在の端末チェックポイントを混入しません。':'端末内の観察記録。保存後の追跡であり、元の予測やPサインを書き換えません。'};
   }
   // Presentation evidence only. The snapshot and its fixed engine verdict stay intact.
@@ -338,7 +339,8 @@
     'GOLD分析ガイド（要約）　ツールもこの手順も開発中。最初に最新の確定足から独立判断し、サイン・利用者・前案と違う場合も時刻、価格と反証を明示する。',
     '【速報】保存JST・価格基準・前の分岐の成否・優先方向・今は買い／売り／見送りを即答する。鮮度や時刻が不明なら保留する。',
     '【詳細】前案は元の条件で照合し、追加の確認を後付けしない。D1→H4→H1→M15→M5→M1の確定時刻・雲・確定高安・方向を表で示す。確定M3の記録があれば変化を独立に示す。M1は補助。M3欠測をサインなしとしない。',
-    '帯の形成根拠と再訪後の反発の持続、VWAPと高安の奪回、上と下の分岐を比較。EXITだけで反転を決めない。',
+    '本命の売買案は事前条件が揃えばその場で提案できる一案。初回の成否と今の可否を分ける。想定内の戻り、ヒゲ、終値の突破幅、次足の維持、新しい撤回事実を区別する。EXITだけで反転を決めない。',
+    '方向予測は伝達時刻・上下の判定価格・先着側・期限を固定。実際に伝えた判断を後から書き換えず、見送りや先後不明を成功に数えない。',
     '# 現在の方針　方向・新規・保有を分ける。観察のみ／初回の試し／条件付き、入口・発動・注文SLと根拠・終値での撤回・手前の壁までの費用と損益比・本命目標を区別する。見送りなら次の観察価格を示す。'
   ].join('\n');
   async function loadGoldGuide(fetcher=globalThis.fetch){

@@ -19,6 +19,7 @@ function page(m,root=path.resolve(__dirname,'..')){
  const vwap=downloadMetadata(root,'mt5-session-vwap-latest.json');
  const values={...m,
   homeVersion:home.version,homeFile:home.file,homeSha256:home.sha256,
+  homeGuideNote:home.guideOnlyUpdateOf?'。同梱のGOLD分析ガイドを更新しました。インジケーター本体は '+home.guideOnlyUpdateOf+' と同じで、差し替えは不要です。':'',
   vwapVersion:vwap.version,vwapFile:vwap.file,vwapSha256:vwap.sha256,
  };
  const template=fs.readFileSync(path.join(__dirname,'download-page.html'),'utf8').replace(/\r\n/g,'\n');

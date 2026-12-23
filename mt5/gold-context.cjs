@@ -3,6 +3,7 @@
 // broker's wall clock on the observation date, including any DST adjustment.
 const {readFileSync} = require('node:fs');
 const {confirmedSwings, ema} = require('../strategy-core.js');
+const {rangeEvidence} = require('../price-response.js');
 
 const frames = {D1:86400, H4:14400, H1:3600, M15:900, M5:300, M1:60};
 const groups = ['大局', '日中', '直近'];
@@ -90,6 +91,27 @@ function vwap(data, m1, through = m1?.end) {
   return weighted / volume;
 }
 
+// A boundary test is price evidence, not a new signal. Both the web view and
+// XM review measure the same displacement, each on its own native closed bars.
+function rangeLines(bars, seconds, time, price) {
+  if (!bars?.length) return [];
+  const end = bars.at(-1).time + seconds, rows = [];
+  const signed = n => (n > 0 ? '+' : '') + price(n);
+  for (const i of [bars.length-2, bars.length-1]) {
+    const r = rangeEvidence(bars,i,seconds,end);
+    if (!r) continue;
+    for (const key of ['high','low']) {
+      const e = r[key];
+      if (e.extremeDelta <= 0) continue;
+      const level = (r.lookback===1 ? '前足の' : '直前8本の') + (key==='high' ? '高値' : '安値');
+      const next = e.nextDelta===null ? '次足未確定' :
+        '次足終値の外側幅' + signed(e.nextDelta) + (e.closeDelta<=0 ? '' : e.nextDelta>0 ? '（維持）' : '（維持失敗）');
+      rows.push(`M${seconds/60} ${time(r.closedAt)} ${level}${price(e.reference)} ｜ 最大突破幅${price(e.extremeDelta)} 終値の外側幅${signed(e.closeDelta)}、${next}。直前8本の値幅中央値${price(r.medianRange)}`);
+    }
+  }
+  return rows;
+}
+
 // Native, closed prices first. Compare each of the last eight closes only with
 // levels known before it. A later return through that level is a separate fact.
 function m3Prices(data, m1, time, price) {
@@ -120,6 +142,7 @@ function m3Prices(data, m1, time, price) {
   const avg = vwap(data,m1,end);
   const lines = ['', `M3価格｜${time(end)} 終値${price(last)}　雲${arrow(cloud(n-1))}　同時点VWAP${avg == null ? '未確認' : price(avg)+'（終値は'+relative(last,avg)+'）'}` +
     `　直近3本と前3本の高値${arrow(Math.sign(high(recent)-high(prev)))} 安値${arrow(Math.sign(low(recent)-low(prev)))}`];
+  lines.push(...rangeLines(bars,180,time,price));
   const moves = [];
   for (let i=n-8;i<n;i++) {
     const range = bars.slice(i-8,i), back = range.slice(-3), close = closes[i];
@@ -223,6 +246,8 @@ function render(data, offset) {
     lines.push(`${prefix} ${closed} | ${arrow(r.bar.ribbon)} | ${arrow(r.high)} | ${arrow(r.low)} | ${r.bar.direction === 0 ? '未定' : arrow(r.bar.direction)} |`);
   });
   lines.push('', '高値・安値は直近2点の確定スイング比較。P計算方向は保存範囲での再計算値で、Pの発生とは別です。');
+  const tests = [ ...rangeLines(rows.M15?.bars,900,time,price), ...rangeLines(rows.M5?.bars,300,time,price) ];
+  if (tests.length) lines.push('', '確定足の突破幅（外側が正、内側が負）', ...tests);
   const h = data.heldDirection;
   if (h && keyList.includes(h.frame)) {
     const usable = h.ready === true && h.persisted === true && !h.faultBarServerTime && h.seconds === frames[h.frame]

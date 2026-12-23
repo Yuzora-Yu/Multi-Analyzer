@@ -81,4 +81,6 @@ Read `execution-practice-knowledge.json` for sourced execution concepts and thei
 
 ## GOLD saved reviews and AI responses
 
+When available, use the local `gold-trade-review` skill for discretionary GOLD review. Resolve the original setup at first contact separately from the decision at the latest quote. Report both even when a move has already passed. Keep a missed entry, a direction forecast and an actual recommendation separate. Do not infer executable fills from candle ranges or add a confirmation requirement to a predeclared first touch.
+
 Read [the GOLD analysis guide](gold-ai-guide.txt) when interpreting a supplied GOLD export. Form an independent assessment from the latest valid price evidence before checking experimental alerts. Use the quick update, detailed timeframe table and final plan template for market reviews. The guide grants no additional data access or trading permissions.

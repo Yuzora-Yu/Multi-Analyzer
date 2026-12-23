@@ -4,6 +4,6 @@
 
 ## GOLDの分析
 
-- [分析ガイドと回答テンプレート](https://yuzora-yu.github.io/Multi-Analyzer/gold-ai-guide.txt) 価格からの独立判断、各足の方向、前案の照合、M3とM1、速報・詳細・現在の方針。
+- [分析ガイドと回答テンプレート](https://yuzora-yu.github.io/Multi-Analyzer/gold-ai-guide.txt) 価格からの独立判断、各足の方向、初回到達と現値の区別、終値の突破幅と維持、方向予測の検証、M3とM1、速報・詳細・現在の方針。
 - [Web版の比較とAI保存](https://yuzora-yu.github.io/Multi-Analyzer/) BybitのXAUUSDT無期限。比較画面の「相談文コピー」とZIPの consult-ai.txt から利用できます。
 - [MT5版のAI保存](https://yuzora-yu.github.io/Multi-Analyzer/mt5.html#ai-save) 装着先の業者で保存したGOLDの読み方と注意点。
